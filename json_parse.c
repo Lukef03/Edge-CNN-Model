@@ -6,7 +6,7 @@
 #include <string.h>
 
 #define MAX_TOKENS 122653
-#define BATCH_SIZE 100
+// #define BATCH_SIZE 100
 
 // Tensor *images;
 
@@ -500,6 +500,36 @@ void CompareResults()
     tf_data = NULL;
 }
 
+void ExportData(){
+    if (!c_outputs_initialised)
+    {
+        perror("X Error: c_outputs uninitialised");
+        return;
+    }
+
+    FILE * fp = fopen("c_model_predictions.json", "w");
+    if(!fp){
+        perror("failed to open file");
+        return;
+    }
+    fprintf(fp, "[\n");
+    for (size_t i = 0; i < BATCH_SIZE; i++)
+    {
+        fprintf(fp, "  {\n");
+        fprintf(fp, "    \"image_index\": %zi,\n", i);
+        fprintf(fp, "    \"true_label\": %i,\n", c_outputs[i].label);
+        fprintf(fp, "    \"predictions\": [\n");
+        for (size_t j = 0; j < CIFAR10_CLASSES; j++)
+        {
+            fprintf(fp, "       \"%.15f\"%s\n", c_outputs[i].predictions[j], (j < CIFAR10_CLASSES - 1) ? "," : "");
+        }
+        fprintf(fp, "    ]\n");
+        fprintf(fp, "  }%s\n", (i < BATCH_SIZE - 1) ? "," : "");
+    }
+    fprintf(fp, "]\n");
+    fclose(fp);
+}
+
 int main()
 {
     // printf("maining\n");
@@ -519,6 +549,7 @@ int main()
     output_file = fopen("output_predictions.log", "w");
 
     Tensor image;
+    c_outputs_initialised = 0;
     if (0)
     {
         size_t image_index = 4;
@@ -538,7 +569,7 @@ int main()
         }
     }
 
-    CompareResults();
+    ExportData();
 
     fclose(log_file);
     fclose(output_file);

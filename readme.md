@@ -30,6 +30,12 @@
 - [Converting The Tensorflow Model to the C Model](#converting-the-tensorflow-model-to-the-c-model)
 - [Comparing Results](#comparing-results)
 - [Workflow](#workflow)
+  - [Top Level Workflow Diagram](#top-level-workflow)
+  - [Inference Workflow Diagram](#inference-workflow)
+  - [Convolutional Workflow Diagram](#convolutional-workflow)
+  - [Max Pooling Workflow Diagram](#max-pooling--workflow)
+  - [Flatten Layer Workflow Diagram](#flatten-workflow)
+  - [Dense Layer Workflow Diagram](#dense-workflow)
 - [Recomendations](#recomendations)
 - [Converting the Model to a Regression Prediction Model](#converting-to-a-regression-prediction-model)
 
@@ -293,6 +299,9 @@ The second exports the tensorflow models outputs for comparison purposes with th
 `predictions` is an array of the softmax outputs, or the decimal probabilities for each class. the highest value in this array is the prediction, and its index will hopefully match the value in `true_label`.
 
 ## Comparing Results
+
+Currently, the c model only imports tensorflows "trainable parameters" and doesnt touch any of the optimisation parameters. apparently this can make around a 6% difference in results
+The Models returned with a 1% disagreement rate, and an average prediction variance of 3.6%
 
 ## Workflow
 

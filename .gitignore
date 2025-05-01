@@ -1,2 +1,8 @@
+#ignore extensionless files
+*
+!/**/
+!*.*
+
 *.log
 *.json
+*.keras
