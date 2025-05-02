@@ -27,7 +27,7 @@ class_names = ['airplane', 'automobile', 'bird', 'cat', 'deer',
 #     plt.xlabel(class_names[train_labels[i][0]])
 # plt.show()
 
-model_path = "/my_test_model.keras"
+model_path = "my_test_model.keras"
 if os.path.exists(model_path):
     model = models.load_model('my_test_model.keras')
 else:
@@ -233,7 +233,7 @@ with open('model_weights.json', 'w') as f:
 
 
 output_data = []
-for i in range(100):
+for i in range(10000):
     prediction = [format(float(x), '.15f') for x in predictions[i]]
     true_label = int(test_labels[i][0])
     output_data.append({

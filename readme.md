@@ -22,12 +22,17 @@
     - [PrintShape()](#printshape)
     - [RepairOutput()](#repairoutput)
   - [cnn_layers](#cnn_layers)
+    - [General Function Parameters](#using-the-function-parameters)
     - [ConvolutionalLayer2d()](#convolutionallayer2d)
     - [MaxPooling2d()](#maxpooling2d)
     - [FlattenLayer()](#flatten2d)
     - [DenseLayer()](#denselayer)
     - [OutputLayer()](#output-layer)
 - [Converting The Tensorflow Model to the C Model](#converting-the-tensorflow-model-to-the-c-model)
+  - [Changing TensorfloowModel.py](#changing-tensorflowmodelpy)
+  - [Changing The C Code](#changing-the-c-code)
+    - [Changing cnn_inference.c](#changing-cnn_inferencec)
+    - [Changing cnn_weights.h](#changing-cnn_weightsh)
 - [Comparing Results](#comparing-results)
 - [Workflow](#workflow)
   - [Top Level Workflow Diagram](#top-level-workflow)
@@ -62,7 +67,7 @@
 
 2. to run the c code, run your compiler with all the c files.
     ```
-    $ gcc -std=c99 -g -o json_parse json_parse.c cnn_inference.c cnn_layers.c -lm
+    $ gcc -std=c99 -g -o json_parse *.c -lm
     $ gdb ./json_parse
     $ run
     ```
@@ -211,7 +216,19 @@ Receives a data input tensor and the values for a layers output shape. the funct
 
 ### cnn_layers
 
-This file contains the algorithm logic for all the layers and activation functions of the neural network, and we will break down how each layer is intended to operate:
+This file contains the algorithm logic for all the layers and activation functions of the neural network, and we will break down how each layer is intended to operate.
+
+#### Using The Function Parameters
+Most of the functions have very similar parameter usage. each layer has an input and output tensor, with the initial input tensor coming from `input_signal`; the remianing output tensors `layer_output1` and `layer_output2` are used in an alternating pattern on every layer to keep input and output tensors separate, and the data clean from the `RepairOutput()` function.
+
+Convolutional layers and Dense layers have requirements for weights and biases during their operation, which is passed as a parameter. The weights and biases, stored in `conv2d_kernels`, `conv2d_biases` and `dense_weights`, `dense_biases`, are all populated in the `json_parse.c` file and you only need to match their index with the corresponding occurance of that layer type. for example, the second convolutional layer receives `conv2d_kernels[1]` and `conv2d_biases[1]` as parameters.
+
+The Max Pooling layers will receive the `POOL_SIZE` and `POOL_STEP` values as parameters instead
+
+```c
+ConvolutionalLayer2d(layer_output2, &layer_output1, conv2d_kernels[1], conv2d_biases[1]);
+MaxPooling2d(layer_output1, &layer_output2, POOL_SIZE, POOL_STEP);
+```
 
 #### ConvolutionalLayer2d()
 Despite the name, the layers labelled 2d are actually expecting a 4d tensor.
@@ -252,6 +269,7 @@ For each output neuron, softmax calculates the exponential, which is eulers numb
 
 ## Converting the Tensorflow Model to the C Model
 
+### Changing TensorFlowModel.py
 The python code uses the tensorflow and keras libraries to build and train the machine learning model. The official documentation can be found [here](https://www.tensorflow.org/api_docs/python/tf) but we will summarise the important parts.
 The intitial empty model is represented with the `Sequential` class, and each of the layers need to be added using the `add()` member function which only requires an object instance of the class you are trying to add.
 
@@ -298,36 +316,65 @@ The second exports the tensorflow models outputs for comparison purposes with th
 `true_label` is the class index the input really belongs to, ie, the desired output
 `predictions` is an array of the softmax outputs, or the decimal probabilities for each class. the highest value in this array is the prediction, and its index will hopefully match the value in `true_label`.
 
-## Comparing Results
+### Changing the C Code
 
-Currently, the c model only imports tensorflows "trainable parameters" and doesnt touch any of the optimisation parameters. apparently this can make around a 6% difference in results
-The Models returned with a 1% disagreement rate, and an average prediction variance of 3.6%
+#### Changing cnn_inference.c
+
+Once you have your new model, there will need to be some changes to the c code to work with the new model design, mainly in cnn_inference.c. currently the layer order is mostly hardcoded, as the information that can be derived from the tensorflow weights export only reflects the layers with weights and biases associated, ie, only the convolutional and dense layers, but nothing on pooling, flatten and output layers. The functions and their parameters for each layer can simply be called one by one in the same order as your tensorflow model, and keep in mind of the manual indexing with the weights and bias Tensor arrays. You do not need to free any additional data structures, if you free the input signal you will get a SIGABRT error.
+
+#### Changing cnn_weights.h
+
+The next step is changing the weights containers. currently there are variable length arrays that contain the tensor objects created to store all the imported weights and biases from the tensorflow model. You will simply need to change the values of `NUM_CONV_LAYERS` and `NUM_DENSE_LAYERS` to the new appropriate values. In addition, some hyper-parameters are reflected and you will want to change these accordingly as well
+`POOL_SIZE` is the window size of the pooling layers, and is applied to every such layer.
+`POOL_STEP` is the stride for all pooling layers.
+A stride setting for convolutional layers has not yet implemented, if required it would work the same as the current implementation in the pooling layer.
+Padding has not been applied yet so all layers assume padding is valid/non-exisitent.
+
+Finally, `CIFAR10_CLASSES` is used to define the output size, if your model still uses classification then this number will need to reflect the number of outputs, or classes you have. if you are using regression prediction, then this value should either be 1, or refactored out of the code.
 
 ## Workflow
 
-### Top Level Workflow
+### Top Level Workflow Diagram
 
 ![Top Level Workflow](/images/Top%20Level%20Workflow%20Diagram.png)
 
-### Inference Workflow
+### Inference Workflow Diagram
 
 ![Inference Workflow](/images/Inference%20Workflow%20Diagram.png)
 
-### Convolutional Workflow
+### Convolutional Workflow Diagram
 
 ![Convolutional Workflow](/images/Convolutional%20Workflow%20Diagram.png)
 
-### Max Pooling  Workflow
+### Max Pooling Workflow Diagram
 
 ![Max Pooling Workflow](/images/MaxPooling%20Workflow%20Diagram.png)
 
-### Flatten Workflow
+### Flatten Workflow Diagram
 
 ![Flatten Workflow](/images/Flatten%20Workflow%20Diagram.png)
 
-### Dense Workflow
+### Dense Workflow Diagram
 
 ![Dense Workflow](/images/Dense%20Workflow%20Diagram.png)
+
+## Comparing Results
+
+A model comparison can be done by running the included python script `CompareResults.py`
+Currently, the c model only imports tensorflows "trainable parameters" and doesnt touch any of the optimisation parameters. apparently this can make around a 6% difference in results, however as we will see, the range is a fair bit broader than that.
+
+The models returned with a 5.7% disagreement rate, and an average prediction variance of 3.6%.
+
+If we take a look at the graph found in `certainty_scatter.png` we can observe the end of the graph indicating that the more certain the models are, the more similar in outputs they are.
+![Certainty vs Certainty Difference](/results/certainty_vs_difference.png)
+Less obviously the graphs found in both `certainty_scatter.png` and `certainty_vs_difference_by_model.png` both show a similar data that supports this trend.
+![Certainty Scatter Plot](/results/certainty_scatter.png)
+![Certainty vs difference by model](/results/certainty_vs_difference_by_model.png)
+
+The histogram found in `certainty_difference_histogram.png` shows the significant proportions of outcomes where the models predictions vary by less than 1%, which according to the python script, 38% of results have a <%1 difference
+![Histogram of Certainty Differences](/results/certainty_difference_histogram.png)
+
+Among the where the models return different predictions, the c model, when correct, averages at a 41% certainty, whereas the tensorflow model averages at 42% certainty. Despite the similar averages, the tensorflow model has been correct when the models disagree 41% of disagreements, compared to the c models 28%.
 
 ## Recomendations
 
@@ -339,14 +386,11 @@ The Models returned with a 1% disagreement rate, and an average prediction varia
 
 4. automate conversion of layer structure and hyper parameters, likely using function pointers. however this will require additional export data
 
-5. move comparison code to python to use pyplot
-
-
 ## Converting to a Regression Prediction Model
 
 The process of converting the model for regression prediction, as opposed to classification appears to be fairly minimal, and in fact, most of the work will likely be in finding an accurate model structure rather than the repurposing. There will be a few steps in this process:
-* change the output neurons from 10 to 1, although additional neurons can be used for "next best" predictions.
-* change the output layers activation function to relu from softmax, as softmax is used for probabilities
+* change the output neurons from 10 to 1, although additional neurons can be used in some cases.
+* change the output layers activation function to relu from softmax, as softmax is used for probability distribution.
 
 Thats literally it, no more than a few lines of code. however, when this happens, there would likely need to be some major changes to the actual layer structure, which isnt necessarily specific to a regression prediction model, but will need to be done to accomadate the expected assay data. so we will discuss what that will involve, and what needs to be experimented with as the model structure will be expected to deviate from what it is now.
 * the tensor shape should be changed from 4d to 3d for inputs and kernels

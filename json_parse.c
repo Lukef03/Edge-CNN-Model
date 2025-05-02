@@ -6,9 +6,6 @@
 #include <string.h>
 
 #define MAX_TOKENS 122653
-// #define BATCH_SIZE 100
-
-// Tensor *images;
 
 char *read_file(const char *filename)
 {
@@ -47,23 +44,13 @@ int extract_shape(const char *json, jsmntok_t *tokens, int index, int *shape)
 
     for (int i = 0; i < num_dims; i++)
     {
-        // shape[3 - i] = atoi(json + tokens[index + 1 + i].start); // read shape backwards
         shape[i] = atoi(json + tokens[index + 1 + i].start);
-        // printf("shape[%d]: %d\n", i, shape[i]);
     }
     return num_dims;
 }
 
 float ****extract_data(const char *json, jsmntok_t *tokens, int index, int num_elements, int *shape, int isWeights)
 {
-    // float *data = (float *)malloc(num_elements * sizeof(float));
-    //  if (!data)
-    //  {
-    //      printf("Error: Memory allocation failed for tensor data.\n");
-    //      return NULL;
-    //  }
-    // printf(" extracting num_elements: %i, shape: [%i, %i, %i, %i]\n", num_elements, shape[0], shape[1], shape[2],
-    // shape[3]);
     fflush(stdout);
     float ****data = calloc(shape[0], sizeof(float ***));
     if (!data)
@@ -100,7 +87,6 @@ float ****extract_data(const char *json, jsmntok_t *tokens, int index, int num_e
         }
     }
 
-    
     for (size_t f = 0; f < shape[0]; f++)
     {
         for (size_t c = 0; c < shape[1]; c++)
@@ -109,24 +95,14 @@ float ****extract_data(const char *json, jsmntok_t *tokens, int index, int num_e
             {
                 for (size_t h = 0; h < shape[3]; h++)
                 {
-                    // data[f][c][w][h] = (isWeights) ? atof(json + tokens[index + 1 + h * shape[2] * shape[1] *
-                    // shape[0] + w * shape[1] * shape[0] + c * shape[0] + f].start) : atof(json + tokens[index + 1 + f
-                    // * shape[1] * shape[2] * shape[3] + c * shape[2] * shape[3] + w * shape[3] + h);
-                    // data[f][c][w][h] = atof(json + tokens[index + 1 + f * shape[1] * shape[2] * shape[3] + c *
-                    // shape[2] * shape[3] + w * shape[3] + h].start);
-                    data[f][c][w][h] = atof(json + tokens[index + 1 + f * shape[1] * shape[2] * shape[3] +
+                    data[f][c][w][h] = atof(json + tokens[index + 1 +
+                                                          f * shape[1] * shape[2] * shape[3] +
                                                           c * shape[2] * shape[3] + w * shape[3] + h]
                                                        .start);
                 }
             }
         }
-        //}
     }
-
-    // for (int i = 0; i < num_elements; i++)
-    // {
-    //     data[i] = atof(json + tokens[index + 1 + i].start);
-    // }
     return data;
 }
 
@@ -291,7 +267,6 @@ Tensor ReadCIFAR10Binary(const char *filename, const size_t index) // restructur
     image.shape[2] = 32;
     image.shape[3] = 32;
     image.type = (int)buffer[0];
-    // image.data = (float *)malloc(3072 * sizeof(float));
 
     image.data = calloc(image.shape[0], sizeof(float ***));
     if (!image.data)
@@ -363,7 +338,8 @@ Tensor ReadCIFAR10Binary(const char *filename, const size_t index) // restructur
 void CompareResults()
 {
     char *tf_data = read_file("tf_predictions.json");
-    if (!tf_data) return;
+    if (!tf_data)
+        return;
 
     jsmn_parser parser;
     jsmntok_t *tokens = malloc(MAX_TOKENS * sizeof(jsmntok_t));
@@ -395,7 +371,7 @@ void CompareResults()
         {
             Prediction p = {0};
             int obj_size = tokens[i].size;
-            i++; // Go to first key inside object
+            i++;
             float max = -__FLT_MAX__;
             for (int j = 0; j < obj_size; j++)
             {
@@ -418,13 +394,13 @@ void CompareResults()
                 {
                     i++;
                     int num_preds = tokens[i + 1].size;
-                    //printf("num_preds: %i\n", num_preds);
+                    // printf("num_preds: %i\n", num_preds);
                     for (int k = 0; k < 10; k++)
                     {
                         p.predictions[k] = atof(tf_data + tokens[i + k].start);
                         if (p.predictions[k] > max)
                         {
-                           // printf("k: %i\n", k);
+                            // printf("k: %i\n", k);
                             max = p.predictions[k];
                             p.predicted = k;
                         }
@@ -441,15 +417,6 @@ void CompareResults()
         }
     }
 
-    // for (size_t i = 0; i < BATCH_SIZE; i++)
-    // {
-    //     fprintf(log_file, "Image %d - True Label: %d\n", tf_outputs[i].index, tf_outputs[i].label);
-    //     for (int j = 0; j < 10; j++)
-    //     {
-    //         fprintf(log_file, "  Class %d: %.15f\n", j, tf_outputs[i].predictions[j]);
-    //     }
-    // }
-
     // compare results
     int different_prediction_counter = 0;
     float average_prediction_difference = 0;
@@ -465,12 +432,12 @@ void CompareResults()
             printf("c model: %i, certainty: %f\n", c_outputs[i].predicted, c_outputs[i].predictions[c_outputs[i].predicted]);
             printf("tf model: %i, certainty: %f\n", tf_outputs[i].predicted, tf_outputs[i].predictions[tf_outputs[i].predicted]);
         }
-        //printf("i: %zi ", i);
-        //printf("predicted: %i\n", c_outputs[i].predicted);
+        // printf("i: %zi ", i);
+        // printf("predicted: %i\n", c_outputs[i].predicted);
         fflush(stdout);
         float a = c_outputs[i].predictions[c_outputs[i].predicted];
         float b = tf_outputs[i].predictions[tf_outputs[i].predicted];
-        //printf("a: %f, b: %f\n", a, b);
+        // printf("a: %f, b: %f\n", a, b);
 
         float prediction_difference = a > b ? a - b : b - a;
         average_prediction_difference += prediction_difference;
@@ -500,15 +467,17 @@ void CompareResults()
     tf_data = NULL;
 }
 
-void ExportData(){
+void ExportData()
+{
     if (!c_outputs_initialised)
     {
         perror("X Error: c_outputs uninitialised");
         return;
     }
 
-    FILE * fp = fopen("c_model_predictions.json", "w");
-    if(!fp){
+    FILE *fp = fopen("c_model_predictions.json", "w");
+    if (!fp)
+    {
         perror("failed to open file");
         return;
     }
@@ -568,7 +537,7 @@ int main()
             image.data = NULL;
         }
     }
-
+    CompareResults();
     ExportData();
 
     fclose(log_file);

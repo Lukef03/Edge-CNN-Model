@@ -97,42 +97,20 @@ void AssignResults(Tensor t, int index)
 
 void RunInference(Tensor input_signal, int batch_index)
 {
-    ConvolutionalLayer2d(input_signal, &conv2d_output, conv2d_kernels[0], conv2d_biases[0]);
-    MaxPooling2d(conv2d_output, &pooled_output, POOL_SIZE, POOL_STEP);
-    ConvolutionalLayer2d(pooled_output, &conv2d_output, conv2d_kernels[1], conv2d_biases[1]);
-    MaxPooling2d(conv2d_output, &pooled_output, POOL_SIZE, POOL_STEP);
-    ConvolutionalLayer2d(pooled_output, &conv2d_output, conv2d_kernels[2], conv2d_biases[2]);
+    ConvolutionalLayer2d(input_signal, &layer_output1, conv2d_kernels[0], conv2d_biases[0]);
+    MaxPooling2d(layer_output1, &layer_output2, POOL_SIZE, POOL_STEP);
+    ConvolutionalLayer2d(layer_output2, &layer_output1, conv2d_kernels[1], conv2d_biases[1]);
+    MaxPooling2d(layer_output1, &layer_output2, POOL_SIZE, POOL_STEP);
+    ConvolutionalLayer2d(layer_output2, &layer_output1, conv2d_kernels[2], conv2d_biases[2]);
 
-    Flatten2d(conv2d_output, &flatten_output);
-    DenseLayer(flatten_output, &dense_output, dense_weights[0], dense_biases[0], 0);
-    DenseLayer(dense_output, &dense_output2, dense_weights[1], dense_biases[1], 1);
-    SoftMax(dense_output2, &softmax_output);
+    Flatten2d(layer_output1, &layer_output2);
+    DenseLayer(layer_output2, &layer_output1, dense_weights[0], dense_biases[0], 0);
+    DenseLayer(layer_output1, &layer_output2, dense_weights[1], dense_biases[1], 1);
+    SoftMax(layer_output2, &layer_output1);
 
-    AssignResults(softmax_output, batch_index);
+    AssignResults(layer_output1, batch_index);
+    PrintResults(layer_output1);
 
-    PrintResults(softmax_output);
-    FreeTensorData(&conv2d_output);
-    FreeTensorData(&pooled_output);
-    FreeTensorData(&flatten_output);
-    FreeTensorData(&dense_output);
-    FreeTensorData(&dense_output2);
-    FreeTensorData(&softmax_output);
-
-    // ConvolutionalLayer2d(input_signal, &layer_output1, conv2d_kernels[0], conv2d_biases[0]);
-    // MaxPooling2d(layer_output1, &layer_output2, POOL_SIZE, POOL_STEP);
-    // ConvolutionalLayer2d(layer_output2, &layer_output1, conv2d_kernels[1], conv2d_biases[1]);
-    // MaxPooling2d(layer_output1, &layer_output2, POOL_SIZE, POOL_STEP);
-    // ConvolutionalLayer2d(layer_output2, &layer_output1, conv2d_kernels[2], conv2d_biases[2]);
-
-    // Flatten2d(layer_output1, &layer_output2);
-    // DenseLayer(layer_output2, &layer_output1, dense_weights[0], dense_biases[0], 0);
-    // DenseLayer(layer_output1, &layer_output2, dense_weights[1], dense_biases[1], 1);
-    // SoftMax(layer_output2, &layer_output1);
-
-    // AssignResults(layer_output1, batch_index);
-    // PrintResults(layer_output1);
-
-    // FreeTensorData(&layer_output1);
-    // FreeTensorData(&layer_output2);
-    // FreeTensorData(&input_signal);
+    FreeTensorData(&layer_output1);
+    FreeTensorData(&layer_output2);
 }
