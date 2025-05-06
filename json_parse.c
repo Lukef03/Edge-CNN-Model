@@ -335,6 +335,7 @@ Tensor ReadCIFAR10Binary(const char *filename, const size_t index) // restructur
 }
 
 // assumes and requires that the tensorflow model has run and there is valid data to read and compare.
+// the CompareResults.py does this better. this function remains as a way of confirming output if changes are made.
 void CompareResults()
 {
     char *tf_data = read_file("tf_predictions.json");
@@ -501,7 +502,7 @@ void ExportData()
 
 int main()
 {
-    // printf("maining\n");
+    printf("maining\n");
     fflush(stdout);
     char *json_data = read_file("model_weights.json");
     // printf("json_data length: %ld\n", strlen(json_data));

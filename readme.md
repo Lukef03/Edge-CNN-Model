@@ -209,7 +209,7 @@ Even moreso than the cnn_inference file, the cnn_weights.h file is where the maj
 Recieves a pointer to a tensor and frees each dimension of its `data` member.
 
 #### PrintShape()
-Receives a given tensor and a string to use as a label for debug output readabilityy. prints out the values of all members of a tensor struct
+Receives a given tensor and a string to use as a label for debug output readabilityy. prints out the values of all members of a tensor struct.
 
 #### RepairOutput()
 Receives a data input tensor and the values for a layers output shape. the function will free the output tensor and use calloc to reuse it with the new dimensions provided. the use of this function assumes the need to reuse output arrays when there are multiple occurances of the same layer type, to reduce large duplicate or idle data structures and to alleviate some level of hardcoding.

@@ -1,46 +1,9 @@
 #include "cnn_inference.h"
 #include "cnn_layers.h"
 #include "cnn_weights.h"
+#include "cnn_util_functions.h"
 #include <stdio.h>
 #include <stdlib.h>
-
-void PrintLayerData(Tensor t)
-{
-    printf("printing layer data t:\n");
-    printf("num elements: %d\n", t.num_elements);
-    printf("shape: %d %d %d %d\n", t.shape[0], t.shape[1], t.shape[2], t.shape[3]);
-    printf("type: %d\n", t.type);
-    printf("data: ");
-    int flag_counter = 0;
-    for (size_t f = 0; f < t.shape[0]; f++)
-    {
-        for (size_t c = 0; c < t.shape[1]; c++)
-        {
-            for (size_t w = 0; w < t.shape[2]; w++)
-            {
-                for (size_t h = 0; h < t.shape[3]; h++)
-                {
-                    if (flag_counter < 20)
-                    {
-                        printf(t.data[f][c][w][h] == 0 ? "0 " : "%.6f ", t.data[f][c][w][h]);
-                        flag_counter++;
-                    }
-                    else
-                    {
-                        printf("\n");
-                        return;
-                    }
-                }
-                printf("\n");
-            }
-            printf("\n");
-        }
-        printf("\n");
-    }
-    printf("\n");
-
-    fflush(stdout);
-}
 
 void PrintResults(Tensor results)
 {
@@ -49,30 +12,6 @@ void PrintResults(Tensor results)
         fprintf(output_file, "%d: %.9f", i, results.data[0][0][0][i]);
     }
     fprintf(output_file, "\n");
-}
-
-void FreeTensorData(Tensor *t)
-{
-    if (t->data != NULL)
-    {
-        for (size_t f = 0; f < t->shape[0]; f++)
-        {
-            for (size_t c = 0; c < t->shape[1]; c++)
-            {
-                for (size_t w = 0; w < t->shape[2]; w++)
-                {
-                    free(t->data[f][c][w]);
-                    t->data[f][c][w] = NULL;
-                }
-                free(t->data[f][c]);
-                t->data[f][c] = NULL;
-            }
-            free(t->data[f]);
-            t->data[f] = NULL;
-        }
-        free(t->data);
-        t->data = NULL;
-    }
 }
 
 void AssignResults(Tensor t, int index)
@@ -92,11 +31,15 @@ void AssignResults(Tensor t, int index)
         }
     }
     c_outputs[index] = p;
-    if(!c_outputs_initialised){c_outputs_initialised = 1;}
+    if (!c_outputs_initialised)
+    {
+        c_outputs_initialised = 1;
+    }
 }
 
 void RunInference(Tensor input_signal, int batch_index)
 {
+    printf("\n inference %i ", batch_index);
     ConvolutionalLayer2d(input_signal, &layer_output1, conv2d_kernels[0], conv2d_biases[0]);
     MaxPooling2d(layer_output1, &layer_output2, POOL_SIZE, POOL_STEP);
     ConvolutionalLayer2d(layer_output2, &layer_output1, conv2d_kernels[1], conv2d_biases[1]);

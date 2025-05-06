@@ -3,12 +3,9 @@
 
 #include "tensor.h"
 
-void PrintLayerData(Tensor t);
-
-void PrintResults();
+void PrintResults(Tensor results);
+void AssignResults(Tensor t, int index);
 
 void RunInference(Tensor input_signal, int batch_index);
-
-void FreeTensorData(Tensor *t);
 
 #endif
