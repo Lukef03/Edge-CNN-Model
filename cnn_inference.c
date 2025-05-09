@@ -40,11 +40,11 @@ void AssignResults(Tensor t, int index)
 void RunInference(Tensor input_signal, int batch_index)
 {
     printf("\n inference %i ", batch_index);
-    ConvolutionalLayer2d(input_signal, &layer_output1, conv2d_kernels[0], conv2d_biases[0]);
-    MaxPooling2d(layer_output1, &layer_output2, POOL_SIZE, POOL_STEP);
-    ConvolutionalLayer2d(layer_output2, &layer_output1, conv2d_kernels[1], conv2d_biases[1]);
-    MaxPooling2d(layer_output1, &layer_output2, POOL_SIZE, POOL_STEP);
-    ConvolutionalLayer2d(layer_output2, &layer_output1, conv2d_kernels[2], conv2d_biases[2]);
+    ConvolutionalLayer2d(input_signal, &layer_output1, conv2d_kernels[0], conv2d_biases[0], CONV_STEP, CalculateSamePadding(input_signal.shape[3], conv2d_kernels[0].shape[0], CONV_STEP));
+    MaxPooling2d(layer_output1, &layer_output2, POOL_SIZE, POOL_STEP, POOL_PADDING);
+    ConvolutionalLayer2d(layer_output2, &layer_output1, conv2d_kernels[1], conv2d_biases[1], CONV_STEP, CalculateSamePadding(layer_output2.shape[3], conv2d_kernels[1].shape[0], CONV_STEP));
+    MaxPooling2d(layer_output1, &layer_output2, POOL_SIZE, POOL_STEP, POOL_PADDING);
+    ConvolutionalLayer2d(layer_output2, &layer_output1, conv2d_kernels[2], conv2d_biases[2], CONV_STEP, CalculateSamePadding(layer_output2.shape[3], conv2d_kernels[2].shape[0], CONV_STEP));
 
     Flatten2d(layer_output1, &layer_output2);
     DenseLayer(layer_output2, &layer_output1, dense_weights[0], dense_biases[0], 0);

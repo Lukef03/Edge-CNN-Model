@@ -5,7 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_TOKENS 122653
+// #define MAX_TOKENS 122653
+#define MAX_TOKENS 320000
 
 char *read_file(const char *filename)
 {
@@ -142,10 +143,11 @@ void parse_json(const char *json_str)
         printf("Error: Memory allocation failed for tokens array.\n");
         return;
     }
+    printf("successfully allocated that massive array");
     jsmn_init(&parser);
 
     int token_count = jsmn_parse(&parser, json_str, strlen(json_str), tokens, MAX_TOKENS);
-    // printf("Token count: %d\n", token_count);
+    printf("Token count: %d\n", token_count);
     fflush(stdout);
     if (token_count < 0)
     {
@@ -163,8 +165,8 @@ void parse_json(const char *json_str)
 
             if (strstr(key, "_weights") || strstr(key, "_biases"))
             {
-                // printf("Found: %s\n", key);
-                // printf("next token: %.*s\n", 150, json_str + tokens[i + 3].start);
+                printf("Found: %s\n", key);
+                printf("next token: %.*s\n", 150, json_str + tokens[i + 3].start);
 
                 int shape[4] = {1, 1, 1, 1};
                 int num_dims = extract_shape(json_str, tokens, i + 3, shape);
@@ -511,9 +513,11 @@ int main()
         perror("read operation on json file failed");
         return 1;
     }
+    printf("read model_weights.json. now starting parse_json");
     parse_json(json_data);
     free(json_data);
     json_data = NULL;
+    printf("parsed json, opening files");
 
     log_file = fopen("debug_log.log", "w");
     output_file = fopen("output_predictions.log", "w");
@@ -530,6 +534,7 @@ int main()
     }
     else
     {
+        printf("completing %i batch items", BATCH_SIZE);
         for (size_t i = 0; i < BATCH_SIZE; i++)
         {
             image = ReadCIFAR10Binary("test_batch.bin", i);

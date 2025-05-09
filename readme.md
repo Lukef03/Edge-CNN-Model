@@ -21,6 +21,8 @@
     - [FreeTensorData()](#freetensordata)
     - [PrintShape()](#printshape)
     - [RepairOutput()](#repairoutput)
+    - [ApplyPadding()](#applypadding)
+    - [CalculateSamePadding()](#calculatesamepadding)
   - [cnn_layers](#cnn_layers)
     - [General Function Parameters](#using-the-function-parameters)
     - [ConvolutionalLayer2d()](#convolutionallayer2d)
@@ -103,7 +105,7 @@ There are several parameters in use by the tensorflow model code that will influ
 
 * Kernel Sizes: defines the window sizes in either the convolutional layer, or pooling layercurrently a 3x3 tensor in the convolution layer, and a 2x2 window in the pooling layers
 * Stride: essentially decribes how many steps the window takes when it slides positions. currently the stride is 1 in all convolution layers (meaning it doesnt skip any positions) and 2 in the pooling layers
-* Padding: describes additional data that extends beyond the bounds of a given dimensions size. this can be used to conserve data at the borders of the input that may be skipped due to, as an example, a mismatch between the stride and the input size. current implementation uses "valid" which means no padding.
+* Padding: describes additional data that extends beyond the bounds of a given dimensions size. this can be used to conserve data at the borders of the input that may be skipped due to, as an example, a mismatch between the stride and the input size. current implementation uses "valid" which means no padding. There is also `same` padding which is however much padding is required to maintain the current size of the dataset based on the other hyperparameters.
 
 The above parameters can be used to calculate the output size of a single dimension of a convolutional or max pooling layer with the formula `(input size - kernel size + 2 * padding) / stride + 1`
 
@@ -214,6 +216,12 @@ Receives a given tensor and a string to use as a label for debug output readabil
 #### RepairOutput()
 Receives a data input tensor and the values for a layers output shape. the function will free the output tensor and use calloc to reuse it with the new dimensions provided. the use of this function assumes the need to reuse output arrays when there are multiple occurances of the same layer type, to reduce large duplicate or idle data structures and to alleviate some level of hardcoding.
 
+#### ApplyPadding()
+Recieves your input data, the desired padding and the new `output_height` and `output_width` and returns a new padded tensor with these dimensions applied. if passed padding is 0, it will return the original input tensor as it was.
+
+#### CalculateSamePadding()
+intended to be used in the run_inference function. Receives the input shape, kernel shape, and stride and will return an int for whatever the padding value should be that would maintain the original size of the input after it passes through the layer.
+
 ### cnn_layers
 
 This file contains the algorithm logic for all the layers and activation functions of the neural network, and we will break down how each layer is intended to operate.
@@ -277,12 +285,12 @@ The intitial empty model is represented with the `Sequential` class, and each of
 `filters` describes the output channels, this is usually an ascending value over muliple layer occurances.
 `kernel_size` is a tuple for the shape of the kernel, in most cases this is 3x3. there is no default value
 `strides` is the step size, the expected input is a tuple as each value is a different stide for each direction, it defaults to (1, 1) which is what we use but a non symmetrical stride is not implemented in the code. while this should only require an additional parameter and a couple small modifications to implement, this feature is not present for 1d data.
-`padding` defaults to valid, which is none, but it can be useful to account for the border data being skipped by kernels on odd sizes input data
+`padding` defaults to valid, which is none, but it can be useful to account for the border data being skipped by kernels on odd sizes input data. `same` padding can be used to maintain the size of the data set after the layer operation.
 `activation` will need to be specified as `"relu"` as it defaults to none. you may also want to try sigmoid or tanh.
 * [Pooling Layers](https://www.tensorflow.org/api_docs/python/tf/keras/layers/MaxPool2D)
 `pool_size` equivelant to `kernel_size`, defaults to (2, 2)
 `strides` you may want to specify as it defaults to `pool_size` which is unlikely to be 1
-`padding` also defaults to `"valid"` however if the stride is not 1 you may want to add some
+`padding` also defaults to `"valid"` however if the stride is not 1 you may want to add some padding to avoid border skips.
 * [Flatten Layers](https://www.tensorflow.org/api_docs/python/tf/keras/layers/Flatten)
 has no parameters
 * [Dense Layers](https://www.tensorflow.org/api_docs/python/tf/keras/layers/Dense)
@@ -326,9 +334,8 @@ Once you have your new model, there will need to be some changes to the c code t
 
 The next step is changing the weights containers. currently there are variable length arrays that contain the tensor objects created to store all the imported weights and biases from the tensorflow model. You will simply need to change the values of `NUM_CONV_LAYERS` and `NUM_DENSE_LAYERS` to the new appropriate values. In addition, some hyper-parameters are reflected and you will want to change these accordingly as well
 `POOL_SIZE` is the window size of the pooling layers, and is applied to every such layer.
-`POOL_STEP` is the stride for all pooling layers.
-A stride setting for convolutional layers has not yet implemented, if required it would work the same as the current implementation in the pooling layer.
-Padding has not been applied yet so all layers assume padding is valid/non-exisitent.
+`CONV_STEP` and `POOL_STEP` is the stride for all convolutional layers and pooling layers.
+`CONV_PADDING` and `POOL_PADDING` control a specified amount of padding to surround the dataset, apon entry to the layer. change to `0` for valid padding. pass the return value of the function `CalculateSamePadding()` instead to find the required padding value for `same` padding.
 
 Finally, `CIFAR10_CLASSES` is used to define the output size, if your model still uses classification then this number will need to reflect the number of outputs, or classes you have. if you are using regression prediction, then this value should either be 1, or refactored out of the code.
 
@@ -364,6 +371,7 @@ A model comparison can be done by running the included python script `CompareRes
 Currently, the c model only imports tensorflows "trainable parameters" and doesnt touch any of the optimisation parameters. apparently this can make around a 6% difference in results, however as we will see, the range is a fair bit broader than that.
 
 The models returned with a 5.7% disagreement rate, and an average prediction variance of 3.6%.
+A test done with `same padding` on all the convolution layers made a significant improvement to the results. with a disagreement rate of 2.3%, and an average variance of 1.5% despite the small improvements to the actual accuracy of the model when comparing the graphs from `per_class_accuracy.png` before and after the addition of padding. additionally, the cases where the models disagreed were tipped heavily in favour of the c model, showing significantly more balanced rates of correct predictions, with a slight edge to the c model; which was correct in 32% of disagreements from 28%, compared to the tensorflow models 31% down from 41%.
 
 If we take a look at the graph found in `certainty_scatter.png` we can observe the end of the graph indicating that the more certain the models are, the more similar in outputs they are.
 ![Certainty vs Certainty Difference](/results/certainty_vs_difference.png)

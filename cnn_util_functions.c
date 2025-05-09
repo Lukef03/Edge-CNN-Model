@@ -61,41 +61,6 @@ void FreeTensorData(Tensor *t)
 // meant to serve as a way to reuse output tensors and perform resizing formulas on the data array
 void RepairOutputMD(Tensor *output, int num_filters, int num_channels, int output_width, int output_height)
 {
-    // if (output->data != NULL)
-    // {
-
-    //     // need tio free each dimension individually
-    //     for (size_t i = 0; i < output->shape[0]; i++)
-    //     {
-    //         for (size_t j = 0; j < output->shape[1]; j++)
-    //         {
-    //             for (size_t k = 0; k < output->shape[2]; k++)
-    //             {
-    //                 if (output->data[i][j][k] != NULL)
-    //                 {
-    //                     free(output->data[i][j][k]);
-    //                     output->data[i][j][k] = NULL;
-    //                 }
-    //             }
-    //             if (output->data[i][j] != NULL)
-    //             {
-    //                 free(output->data[i][j]);
-    //                 output->data[i][j] = NULL;
-    //             }
-    //         }
-    //         if (output->data[i] != NULL)
-    //         {
-    //             free(output->data[i]);
-    //             output->data[i] = NULL;
-    //         }
-    //     }
-    //     if (output->data != NULL)
-    //     {
-    //         free(output->data);
-    //         output->data = NULL;
-    //     }
-    // }
-
     FreeTensorData(output);
     fprintf(log_file, "attempting calloc with h: %d, w: %d, c: %d, f: %d\n", output_height, output_width, num_channels,
             num_filters);
@@ -148,4 +113,79 @@ void RepairOutputMD(Tensor *output, int num_filters, int num_channels, int outpu
     output->shape[0] = num_filters; // should always be 1
     fprintf(log_file, "Repaired output: num_elements=%d, shape=[%d, %d, %d, %d]\n", output->num_elements,
             output->shape[0], output->shape[1], output->shape[2], output->shape[3]);
+}
+
+Tensor ApplyPadding(Tensor t, int padding, int output_height, int output_width)
+{
+    if (padding == 0) return t;
+    Tensor PaddedTensor;
+    PaddedTensor.type = t.type;
+    PaddedTensor.shape[0] = t.shape[0];
+    PaddedTensor.shape[1] = t.shape[1];
+    PaddedTensor.shape[2] = t.shape[2] + 2 * padding;
+    PaddedTensor.shape[3] = t.shape[3] + 2 * padding;
+    PaddedTensor.num_elements = PaddedTensor.shape[0] * PaddedTensor.shape[1] * PaddedTensor.shape[2] * PaddedTensor.shape[3];
+    //printf("padded tensor created with shape [%i, %i, %i, %i]", PaddedTensor.shape[0], PaddedTensor.shape[1], PaddedTensor.shape[2], PaddedTensor.shape[3]);
+    PaddedTensor.data = calloc(PaddedTensor.shape[0], sizeof(float ***));
+    if (!PaddedTensor.data)
+    {
+        perror("X Error: Memory allocation failed for padded.data 0\n");
+        // error catch may be incomplete. do i need to free previously successful allcoations?
+        PaddedTensor.num_elements = 0;
+        return t;
+    }
+    for (size_t i = 0; i < PaddedTensor.shape[0]; i++)
+    {
+        PaddedTensor.data[i] = calloc(PaddedTensor.shape[1], sizeof(float **));
+        if (!PaddedTensor.data[i])
+        {
+            perror("X Error: Memory allocation failed for padded.data[i]\n");
+            PaddedTensor.num_elements = 0;
+            return t;
+        }
+        for (size_t j = 0; j < PaddedTensor.shape[1]; j++)
+        {
+            PaddedTensor.data[i][j] = calloc(PaddedTensor.shape[2], sizeof(float *));
+            if (!PaddedTensor.data[i][j])
+            {
+                perror("X Error: Memory allocation failed for padded.data[i][j]\n");
+                PaddedTensor.num_elements = 0;
+                return t;
+            }
+            for (size_t k = 0; k < PaddedTensor.shape[2]; k++)
+            {
+                PaddedTensor.data[i][j][k] = calloc(PaddedTensor.shape[3], sizeof(float));
+                if (!PaddedTensor.data[i][j][k])
+                {
+                    perror("X Error: Memory allocation failed for padded.data[i][j][k]\n");
+                    PaddedTensor.num_elements = 0;
+                    return t;
+                }
+            }
+        }
+    }
+
+    for (size_t i = 0; i < PaddedTensor.shape[0]; i++)
+    {
+        for (size_t j = 0; j < PaddedTensor.shape[1]; j++)
+        {
+            for (size_t k = padding; k < PaddedTensor.shape[2] - padding; k++)
+            {
+                for (size_t l = padding; l < PaddedTensor.shape[3] - padding; l++)
+                {
+                    PaddedTensor.data[i][j][k][l] = t.data[i][j][k - padding][l - padding];
+                }
+            }
+        }
+    }
+    return PaddedTensor;
+    // FreeTensorData(t);
+    // *t = PaddedTensor;
+}
+
+int CalculateSamePadding(int input_size, int kernel_size, int stride)
+{
+    int output_size = (input_size + stride - 1) / stride;
+    int total_padding = (output_size - 1) * stride + kernel_size - input_size;
+    return total_padding / 2;
 }

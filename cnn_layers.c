@@ -18,7 +18,7 @@ void SoftMax(Tensor input, Tensor *output)
     RepairOutputMD(output, 1, 1, 1, 10);
     output->type = input.type;
     fprintf(log_file, "\n|| SOFTMAXING\n");
-    printf("softmaxing ");
+    //printf("softmaxing ");
     PrintShape("softmax input", input);
     // output->data[i] = exp(input.data[i]);
     float max_input = -FLT_MAX;
@@ -39,7 +39,6 @@ void SoftMax(Tensor input, Tensor *output)
     PrintShape("softmax output", *output);
 }
 
-
 // Convolutional layers extract spacial features from the input
 // therefore they should not be fully connected to the previous layer
 // the kernel is a small matrix window that will slide across the input tensor and
@@ -47,17 +46,20 @@ void SoftMax(Tensor input, Tensor *output)
 // the output will receive the sum of these products per window slide
 // lack of presence of a stride characteristic (see pooling function) will mean that the kernel positions will overlap
 // (assume stride == 1)
-void ConvolutionalLayer2d(Tensor input, Tensor *output, Tensor kernel, Tensor bias)
+void ConvolutionalLayer2d(Tensor input, Tensor *output, Tensor kernel, Tensor bias, int stride, int padding)
 {
     fprintf(log_file, "\n|| CONVOLUTIONING\n");
-    printf("convolutioning ");
+    //printf("convolutioning ");
     PrintShape("input", input);
     PrintShape("kernel", kernel);
-    int output_height = input.shape[3] - kernel.shape[0] + 1;
-    int output_width = input.shape[2] - kernel.shape[1] + 1;
+    int output_height = (input.shape[3] - kernel.shape[0] + (2 * padding)) / stride + 1;
+    int output_width = (input.shape[2] - kernel.shape[1] + (2 * padding)) / stride + 1;
+    fprintf(log_file, "applying %i padding\n", padding);
+    //printf("applying %i padding\n", padding);
+
+    Tensor pinput = ApplyPadding(input, padding, output_height, output_width);
+    fprintf(log_file, "repairing output\n");
     RepairOutputMD(output, 1, kernel.shape[3], output_width, output_height);
-    int flag_counter = 0;
-    int flag_limit = 3;
     for (size_t f = 0; f < kernel.shape[3]; f++) // for each filter. defines output neurons quantity
     {
         for (size_t w = 0; w < output_width; w++) // consider converting to input based indexing
@@ -71,7 +73,7 @@ void ConvolutionalLayer2d(Tensor input, Tensor *output, Tensor kernel, Tensor bi
                     {
                         for (size_t kw = 0; kw < kernel.shape[0]; kw++)
                         {
-                            float a = input.data[0][c][w + kw][h + kh];
+                            float a = pinput.data[0][c][w * stride + kw][h * stride + kh];
                             float b = kernel.data[kw][kh][c][f];
                             sum += a * b;
                         }
@@ -84,12 +86,12 @@ void ConvolutionalLayer2d(Tensor input, Tensor *output, Tensor kernel, Tensor bi
                     fprintf(log_file, "relu sum: %.6f, sum: %.6f, bias: %.6f\n", relu_sum, sum, bias.data[0][0][0][f]);
                 }
                 output->data[0][f][w][h] = relu_sum;
-                if (flag_counter < flag_limit)
-                {
-                    DebugConv(input.data, kernel.data, bias.data[0][0][0], input.shape[1], input.shape[3],
-                              input.shape[2], 3, 3, f, w, h);
-                    flag_counter++;
-                }
+                // if (flag_counter < flag_limit)
+                // {
+                //     DebugConv(input.data, kernel.data, bias.data[0][0][0], input.shape[1], input.shape[3],
+                //               input.shape[2], 3, 3, f, w, h);
+                //     flag_counter++;
+                // }
             }
         }
     }
@@ -101,16 +103,17 @@ void ConvolutionalLayer2d(Tensor input, Tensor *output, Tensor kernel, Tensor bi
 // however the "kernel" or just window in this case has no inherit modifiers, the output will simply
 // receive the largest value (in this case) from the input per window position
 // allows the following convolution layers to extract spacial features on a larger scale
-void MaxPooling2d(Tensor input, Tensor *output, int window_size, int stride)
+void MaxPooling2d(Tensor input, Tensor *output, int window_size, int stride, int padding)
 {
     fprintf(log_file, "\n|| POOLING\n");
-    printf("pooling ");
+    //printf("pooling ");
     PrintShape("input", input);
-    size_t output_height = (input.shape[3] - window_size) / stride + 1;
-    size_t output_width = (input.shape[2] - window_size) / stride + 1;
+    size_t output_height = (input.shape[3] - window_size + 2 * padding) / stride + 1;
+    size_t output_width = (input.shape[2] - window_size + 2 * padding) / stride + 1;
     fprintf(log_file, "output_height: %zd output_width: %zd\n", output_height, output_width);
+    Tensor pinput = ApplyPadding(input, padding, output_height, output_width);
     fprintf(log_file, "repairing pool output\n");
-    RepairOutputMD(output, input.shape[0], input.shape[1], output_width, output_height);
+    RepairOutputMD(output, pinput.shape[0], pinput.shape[1], output_width, output_height);
     for (size_t f = 0; f < output->shape[0]; f++)
     {
         for (size_t c = 0; c < output->shape[1]; c++)
@@ -124,7 +127,7 @@ void MaxPooling2d(Tensor input, Tensor *output, int window_size, int stride)
                     {
                         for (size_t kh = 0; kh < window_size; kh++)
                         {
-                            float val = input.data[0][c][w * stride + kw][h * stride + kh];
+                            float val = pinput.data[0][c][w * stride + kw][h * stride + kh];
                             if (val > max_val)
                             {
                                 max_val = val;
@@ -134,14 +137,14 @@ void MaxPooling2d(Tensor input, Tensor *output, int window_size, int stride)
                     size_t output_index = c * output_height * output_width + h * output_width + w;
                     output->data[f][c][w][h] = max_val;
                     if (w < 2)
-                        DebugPooling(input.data, input.shape[2], input.shape[0], input.shape[1], window_size, stride, c,
+                        DebugPooling(pinput.data, pinput.shape[2], pinput.shape[0], pinput.shape[1], window_size, stride, c,
                                      w, h);
                 }
             }
         }
     }
 
-    output->type = input.type;
+    output->type = pinput.type;
     PrintShape("saved output", *output);
 }
 
@@ -149,7 +152,7 @@ void MaxPooling2d(Tensor input, Tensor *output, int window_size, int stride)
 void Flatten2d(Tensor input, Tensor *output)
 {
     fprintf(log_file, "\n|| FLATTENING\n");
-    printf("flattening ");
+    //printf("flattening ");
     PrintShape("flattening input", input);
     RepairOutputMD(output, 1, 1, 1, input.num_elements);
 
@@ -179,7 +182,7 @@ void Flatten2d(Tensor input, Tensor *output)
 void DenseLayer(Tensor input, Tensor *output, Tensor weights, Tensor biases, int final_layer)
 {
     fprintf(log_file, "\n|| DENSING\n");
-    printf("densing ");
+    //printf("densing ");
     RepairOutputMD(output, 1, 1, 1, biases.num_elements);
     PrintShape("dense input", input);
     // PrintShape("weights", weights);

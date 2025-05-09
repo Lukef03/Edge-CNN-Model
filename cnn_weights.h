@@ -4,8 +4,11 @@
 #include <stdio.h>
 #include "tensor.h"
 
+#define CONV_STEP 1
+#define CONV_PADDING 0
 #define POOL_SIZE 2
 #define POOL_STEP 2
+#define POOL_PADDING 0
 
 #define CIFAR10_CLASSES 10
 
