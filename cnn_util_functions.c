@@ -73,6 +73,7 @@ void RepairOutputMD(Tensor *output, int num_filters, int num_channels, int outpu
     if (!output->data)
     {
         perror("X Error: Memory allocation failed for output.data 0\n");
+        fflush(stderr);
         // error catch may be incomplete. do i need to free previously successful allcoations?
         output->num_elements = 0;
         return;
@@ -83,6 +84,7 @@ void RepairOutputMD(Tensor *output, int num_filters, int num_channels, int outpu
         if (!output->data[i])
         {
             perror("X Error: Memory allocation failed for output.data[i]\n");
+            fflush(stderr);
             output->num_elements = 0;
             return;
         }
@@ -92,6 +94,7 @@ void RepairOutputMD(Tensor *output, int num_filters, int num_channels, int outpu
             if (!output->data[i][j])
             {
                 perror("X Error: Memory allocation failed for output.data[i][j]\n");
+                fflush(stderr);
                 output->num_elements = 0;
                 return;
             }
@@ -101,6 +104,7 @@ void RepairOutputMD(Tensor *output, int num_filters, int num_channels, int outpu
                 if (!output->data[i][j][k])
                 {
                     perror("X Error: Memory allocation failed for output.data[i][j][k]\n");
+                    fflush(stderr);
                     output->num_elements = 0;
                     return;
                 }

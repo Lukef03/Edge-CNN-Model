@@ -51,18 +51,19 @@
 * The python script will require the tensorflow, keras, and numpy modules
 * Tensorflow requires python 3.11
 * Variable length arrays in the c model require C99
-* An appropriate c compiler such as gcc
+* An appropriate c compiler such as gcc or valgrind
 
 ### Additional Files and Dependencies
 
 * jsmn.h is a lightweight json parser API from https://github.com/zserge/jsmn
 * The current implementation uses test_batch.bin for the input data from https://www.cs.toronto.edu/~kriz/cifar.html
+* Class labels can be found from the same source.
 
 ## Usage Instructions
 
 1. The python script needs to be run before the c code. it should generate 3 important files:
     * a .keras file if it is not already present
-    * a json file containing an export of the trainable parameters
+    * a json file containing an export of the trainable parameters and hyperparameters
     * a json file containing the tensorflow output predictions
     The json files are requirements for the c code to function.
     The keras file is a saved instance of the tensorflow model which is used to prevent the need to recreate a new model, and by extension, all the exported parameters which will prevent any repeatable results.
@@ -196,14 +197,25 @@ The tensor.h file contains 2 structs that are heavily utilised in the code.
 `int predicted;` represents the index of the following field `predictions` that contains the largest value, and therefore, also represents the class that the model has assigned to this input.
 `float predictions[10];` is an array containing the decimal probability of the input belonging to each class, 10 values for 10 clases.
 
+There are now also 2 new structs introduced for ease of hyperparameter automation:
+
+3. Config is used to store the remaining hyperparameters that dont fit or relate to a tensor. unused hyperparameters should be assigned as NULL.
+`char *name` a string for the layer type, primarily used when inference needs to identify which layer is next
+`char *padding` padding is exported as a string `same` or `valid`, if there are other padding styles, or a custom padding amount is added, this is not yet accounted for
+`int strides`, currently passed in as a list for the stride in each direction, the reader knows to read the first element and assumes symmetry. asymetrical strides and pool size will not be needed with a 1d dataset.
+`char *activation` a string representing the activation function in a convolutional or dense layer, could later be used for the output layer as well. currently `linear` or `relu`.
+`int pool_size` see strides. kernel size is not here as it can be derived from tensor data, this is specifically for the max pooling windows.
+
+4. Layer is a basic wrapper struct meant to group together the relevant `weights`, `biases`, and `configs` structs rather than needing to track multiple lists together.
+
 
 ### cnn_inference
 
-This class shouldnt contain any of its own interesting functions. the file is responsible for moving the input signal through the layers of the CNN model. the layer order and quantities are defined here as well as controlling the input parameters. The functions `FreeTensorData()` and `AssignResults()` are util functions and need to be moved to another appropriate file.
+This class shouldn't contain any of its own interesting functions. the file is responsible for moving the input signal through the layers of the CNN model. the layer order and quantities are defined here as well as controlling the input parameters. the new implemtation allows the inference function to detect the layer order from the layer data imported from the original python code, rather than relying on a hardcoded structure.
 
 ### cnn_weights
 
-Even moreso than the cnn_inference file, the cnn_weights.h file is where the majority of the models hardcoding is present. it contains the arrays that store all tensor data, as well as the global variables; which includes, the weights, biases, and outputs of each layer, the log and output file declarations, and several static values that reflect the design choices from the tensorflow python code. if changes are made there, this file will likely need to undergo significant refactoring.
+cnn_weights is primarily a place for the globally accessible variablesa and containers. most of the hardoded values are gone in favour of additional json import data, so only the base containers, some popular dependancies and log files remain as well as the static values for the output size and the batch size.
 
 ### cnn_util_functions
 
@@ -227,23 +239,26 @@ intended to be used in the run_inference function. Receives the input shape, ker
 This file contains the algorithm logic for all the layers and activation functions of the neural network, and we will break down how each layer is intended to operate.
 
 #### Using The Function Parameters
-Most of the functions have very similar parameter usage. each layer has an input and output tensor, with the initial input tensor coming from `input_signal`; the remianing output tensors `layer_output1` and `layer_output2` are used in an alternating pattern on every layer to keep input and output tensors separate, and the data clean from the `RepairOutput()` function.
+Most of the functions have very similar parameter usage. each layer has an input and output tensor, with the initial input tensor coming from `input_signal`; the remianing output tensors `layer_input` and `layer_output` are used in an alternating pattern on every layer to keep input and output tensors separate, and the data clean from the `RepairOutput()` function.
 
-Convolutional layers and Dense layers have requirements for weights and biases during their operation, which is passed as a parameter. The weights and biases, stored in `conv2d_kernels`, `conv2d_biases` and `dense_weights`, `dense_biases`, are all populated in the `json_parse.c` file and you only need to match their index with the corresponding occurance of that layer type. for example, the second convolutional layer receives `conv2d_kernels[1]` and `conv2d_biases[1]` as parameters.
-
-The Max Pooling layers will receive the `POOL_SIZE` and `POOL_STEP` values as parameters instead
+Convolutional layers and Dense layers have requirements for weights and biases during their operation, which is passed as a parameter. The weights and biases, along with the relevant config settings, are all populated in the `json_parse.c` file and stored in `model_layers` according to their layer index, which relfects the order they appear in the tensorflow models layout.
 
 ```c
-ConvolutionalLayer2d(layer_output2, &layer_output1, conv2d_kernels[1], conv2d_biases[1]);
-MaxPooling2d(layer_output1, &layer_output2, POOL_SIZE, POOL_STEP);
+if (strstr(model_layers[i].configs.name, "conv2d"))
+{
+  int stride = model_layers[i].configs.strides;
+  int padding = (strcmp(model_layers[i].configs.padding, "same") == 0) ? CalculateSamePadding(input_signal.shape[3], model_layers[i].weights.shape[0], stride) : 0;
+  printf(" | with stride: %i, padding: %i, read in padding: %s\n", stride, padding, model_layers[i].configs.padding);
+  ConvolutionalLayer2d(layer_input, &layer_output, model_layers[i].weights, model_layers[i].biases, stride, padding);
+}
 ```
 
 #### ConvolutionalLayer2d()
 Despite the name, the layers labelled 2d are actually expecting a 4d tensor.
 The Convolutional layer is a core part of the neural network that can extract spacial features by utilising a sliding window through the input data. the input data should be a 3d tensor, with its first dimension (of the 4) having a shape of 1. the last 2 dimensions represent the values that comprise an image, and the second dimension represents input channels, or the output neurons of the previous layer, each of which will have its own interpretation of the image input data.
 
-The kernel is another tensor, in our case, and usually a 3x3 tensor, whose values are derived from the exported kernel weights. a single kernel will scan one entire image from a single input channel, but new kernel weights need to be used, not just for each output neuron, but each connection between the input and output neurons, which is what provides us the 4 dimensions.
-For each step the kernel takes as it slides through the input data, it needs to perform the dot operation. the 3x3 kernel needs to line up with a 3x3 subset of the image, and each value in the input is multiplied with a kernel weight in the correlating position, and each product from that subset needs to be added together with the bias that correlates with that output neuron. the dot product with the added bias from each kernel position correlates with a single output pixel, resulting in an output tensor smalled that the input, which is expected. An important note to make is that the bias needs to be applied to the output pixels from all channels, which means that the loop structure should look like this:
+The kernel is another tensor, in our case, and usually, a 3x3 tensor, whose values are derived from the exported kernel weights. a single kernel will scan one entire image from a single input channel, but new kernel weights need to be used, not just for each output neuron, but each connection between the input and output neurons, which is what provides us the 4 dimensions: height and width of the kernel window, a dimension for the input channels and one for the output channels.
+For each step the kernel takes as it slides through the input data, it needs to perform the dot operation. A 3x3 kernel needs to line up with a 3x3 subset of the image, and each value in the input image is multiplied with a kernel weight in the correlating position, and each product from that subset needs to be added together with the bias that correlates with that output neuron. the dot product with the added bias from each kernel position correlates with a single output pixel, resulting in an output tensor smalled that the input, which is expected. An important note to make is that the bias needs to be applied to the output pixels from all channels, which means that the loop structure should look like this:
 ```c
 for (size_t f = 0; f < kernel.shape[3]; f++)
 {
@@ -315,29 +330,27 @@ and loaded at the beginning of the code with
 model = models.load_model('my_test_model.keras')
 ```
 
-The last two code blocks of the python file are important as they are responsible for exporting the data as json files to be read with in the c model.
+The last two code blocks of the python file are important as they are responsible for exporting the data as json files to be read within the c model.
 The first exports the weights and biases and formats with objects for each layer + data type. each of these objects has an array for the shape and an array for the data.
 `shape` is in the format [width, height, input channels, output channels], which we will again mention is inverse of the input tensor format. biases will only show 1 value which will be at index 0 in the 4d tensor shape array.
 `data` is a flattened array whose elements are the same quantity as the product of its shape. because of the flattened array and the shape format, this needs to be obeyed in the current implementation, and it is not reformatted.
+
+there is now also a config section that contains the non tensor settings, namely the `padding` style, `strides` value, the `activation` function used by the layer, and the `pool_size` of a pooling layer. padding is currently only exported as a padding style, i.e. as `same` or `valid`, but does not account for custom padding values which may require a different form of detection. and adjustments to the c side reader.
+
 The second exports the tensorflow models outputs for comparison purposes with three values for each prediction:
-`image_index` describes the objective index of the input from the batch range
-`true_label` is the class index the input really belongs to, ie, the desired output
+`image_index` describes the objective index of the input from the batch range.
+`true_label` is the class index the input really belongs to, ie, the desired output.
 `predictions` is an array of the softmax outputs, or the decimal probabilities for each class. the highest value in this array is the prediction, and its index will hopefully match the value in `true_label`.
 
 ### Changing the C Code
 
 #### Changing cnn_inference.c
 
-Once you have your new model, there will need to be some changes to the c code to work with the new model design, mainly in cnn_inference.c. currently the layer order is mostly hardcoded, as the information that can be derived from the tensorflow weights export only reflects the layers with weights and biases associated, ie, only the convolutional and dense layers, but nothing on pooling, flatten and output layers. The functions and their parameters for each layer can simply be called one by one in the same order as your tensorflow model, and keep in mind of the manual indexing with the weights and bias Tensor arrays. You do not need to free any additional data structures, if you free the input signal you will get a SIGABRT error.
+Once you have your new model design, the new json export system should reveal all the important details to the c code to emulate. The c code is designed to detect the layer order, and the important settings from the json export file, so there shouldnt be any need to modify the c code for model design adjustments. There are a few minor unsupported features that will either require a small amount of work to implement or will not be present when the model is converted to a 1d dataset. currently, only valid and same padding styles are supported, but accounting for custom padding should require minimal work depending on how the export would handle this information. strides and poolsize are exported as lists because the tensorflow model allows for these values to be asymmetrically implemented, however this will be irrelevant when the model is converted to 1d.
 
 #### Changing cnn_weights.h
 
-The next step is changing the weights containers. currently there are variable length arrays that contain the tensor objects created to store all the imported weights and biases from the tensorflow model. You will simply need to change the values of `NUM_CONV_LAYERS` and `NUM_DENSE_LAYERS` to the new appropriate values. In addition, some hyper-parameters are reflected and you will want to change these accordingly as well
-`POOL_SIZE` is the window size of the pooling layers, and is applied to every such layer.
-`CONV_STEP` and `POOL_STEP` is the stride for all convolutional layers and pooling layers.
-`CONV_PADDING` and `POOL_PADDING` control a specified amount of padding to surround the dataset, apon entry to the layer. change to `0` for valid padding. pass the return value of the function `CalculateSamePadding()` instead to find the required padding value for `same` padding.
-
-Finally, `CIFAR10_CLASSES` is used to define the output size, if your model still uses classification then this number will need to reflect the number of outputs, or classes you have. if you are using regression prediction, then this value should either be 1, or refactored out of the code.
+`CIFAR10_CLASSES` is used to define the output size, if your model still uses classification with a different dataset then this number will need to reflect the number of outputs, or classes you have. if you are using regression prediction, then this value should either be 1, or refactored out of the code.
 
 ## Workflow
 
@@ -374,15 +387,34 @@ The models returned with a 5.7% disagreement rate, and an average prediction var
 A test done with `same padding` on all the convolution layers made a significant improvement to the results. with a disagreement rate of 2.3%, and an average variance of 1.5% despite the small improvements to the actual accuracy of the model when comparing the graphs from `per_class_accuracy.png` before and after the addition of padding. additionally, the cases where the models disagreed were tipped heavily in favour of the c model, showing significantly more balanced rates of correct predictions, with a slight edge to the c model; which was correct in 32% of disagreements from 28%, compared to the tensorflow models 31% down from 41%.
 
 If we take a look at the graph found in `certainty_scatter.png` we can observe the end of the graph indicating that the more certain the models are, the more similar in outputs they are.
-![Certainty vs Certainty Difference](/results/certainty_vs_difference.png)
+![Certainty vs Certainty Difference](/results/certainty_vs_difference_original.png)
 Less obviously the graphs found in both `certainty_scatter.png` and `certainty_vs_difference_by_model.png` both show a similar data that supports this trend.
-![Certainty Scatter Plot](/results/certainty_scatter.png)
+![Certainty Scatter Plot](/results/certainty_scatter_original.png)
 ![Certainty vs difference by model](/results/certainty_vs_difference_by_model.png)
 
 The histogram found in `certainty_difference_histogram.png` shows the significant proportions of outcomes where the models predictions vary by less than 1%, which according to the python script, 38% of results have a <%1 difference
+![Histogram of Certainty Differences](/results/certainty_difference_histogram_original.png)
+
+finally here is a graph that zooms in on the prediction differences. it shows where the majority lie from the outliers that will be triggering flags for the x largest differences.
+![Prediction Certainty Differences](/results/prediction_difference_line_original.png)
+
+Among the where the models return different predictions, the c model, when correct, averages at a 41% certainty, whereas the tensorflow model averages at 42% certainty. Despite the similar average certainties, the tensorflow model has been correct when the models disagree 41% of disagreements, compared to the c models 28%.
+
+## Comparing Results from an Automated Model
+
+Similarity results after the implementation of an automated system for the majority of the hyperparameters (as opposed to the mass hardcoded strategy), showed remarkable improvements to accuracy of the c model emulating the outputs of the tensorflow model. With a new disagreement rate of 0; pretty much every result was the same between models for about 6 decimal places which blows the previous results out of the water. as such the new graphs each reflect this change as well:
+
+![Certainty Scatter Plot](/results/certainty_scatter.png)
+
 ![Histogram of Certainty Differences](/results/certainty_difference_histogram.png)
 
-Among the where the models return different predictions, the c model, when correct, averages at a 41% certainty, whereas the tensorflow model averages at 42% certainty. Despite the similar averages, the tensorflow model has been correct when the models disagree 41% of disagreements, compared to the c models 28%.
+note with the histogram comparison, the 1e-6 which means that the x scale actually reaches 0.000003 and not 3. this means the entirety of the x axis on the new histogram is likely within the first bar of the old graph.
+here are the rest of the graphs with the same trend.
+
+![Certainty vs Certainty Difference](/results/certainty_vs_difference.png)
+
+![Prediction Certainty Differences](/results/prediction_difference_line.png)
+
 
 ## Recomendations
 
@@ -397,15 +429,14 @@ Among the where the models return different predictions, the c model, when corre
 ## Converting to a Regression Prediction Model
 
 The process of converting the model for regression prediction, as opposed to classification appears to be fairly minimal, and in fact, most of the work will likely be in finding an accurate model structure rather than the repurposing. There will be a few steps in this process:
-* change the output neurons from 10 to 1, although additional neurons can be used in some cases.
+* change the output neurons in `CIFAR10_CLASSES` from 10 to 1, although additional neurons can be used in some cases.
 * change the output layers activation function to relu from softmax, as softmax is used for probability distribution.
 
-Thats literally it, no more than a few lines of code. however, when this happens, there would likely need to be some major changes to the actual layer structure, which isnt necessarily specific to a regression prediction model, but will need to be done to accomadate the expected assay data. so we will discuss what that will involve, and what needs to be experimented with as the model structure will be expected to deviate from what it is now.
+Thats literally it, no more than a few lines of code. however, when this happens, it is probably to use with the 1d transients data, in which case there would likely need to be some major changes to the actual model layer structure, which isnt necessarily specific to a regression prediction model, but will need to be done to accomadate the expected assay data. so we will discuss what that will involve, and what needs to be experimented with as the model structure will be expected to deviate from what it is now.
 * the tensor shape should be changed from 4d to 3d for inputs and kernels
-* the input processing needs to be able to identify and extract the correct current data from the input, which i assume is those transient csv files
+* the input processing function `ReadCIFAR10Binary()` needs replaced to be able to identify and extract the correct current data from the input.
 * the flatten layer will still be required as the data is technically still 3d not 1d.
-* convolution and pooling layers will need to be adjusted for the new data sizes.
-* there are other types of pooling layers, that dont necessarily return the largest value, that could be implemented during experimentation. although it is recommended to stick with functionality available in tensorflow, or whichever machine learning library ends up being used for training.
+* convolution and pooling layers loop structure will need to be adjusted for the new data dimensions.
+* many util functions like `FreeTensorData()` and `RepairOutputMD()` are also made with the 4d loop structure in mind.
+* there are other types of pooling layers, that dont necessarily return the largest value, that could be implemented during experimentation. although it is recommended to stick with functionality available in tensorflow, or whichever machine learning library ends up being used for during the training process.
 * kernel/window sizes and stride may need to be considered to work around the step size of the input data so that values arent skipped to early. again this will require experimentation and may even turn out to be a non-issue.
-
-All these changes will need to be reflected in both the c code and the python code as a mismatch will serious innacuracy at best, and major crashes at worst.

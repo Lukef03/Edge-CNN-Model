@@ -2,6 +2,7 @@
 #include "cnn_weights.h"
 #include "cnn_util_functions.h"
 #include <math.h>
+#include <string.h>
 
 // Relu activation function
 // simply converts negative values to 0
@@ -44,11 +45,11 @@ void SoftMax(Tensor input, Tensor *output)
 // the kernel is a small matrix window that will slide across the input tensor and
 // multiply each value within the window with the overlaid or corresponding value from the input
 // the output will receive the sum of these products per window slide
-// lack of presence of a stride characteristic (see pooling function) will mean that the kernel positions will overlap
-// (assume stride == 1)
+// in cases where stride is smaller than the kernel size, this will mean that the kernel positions will overlap
 void ConvolutionalLayer2d(Tensor input, Tensor *output, Tensor kernel, Tensor bias, int stride, int padding)
 {
     fprintf(log_file, "\n|| CONVOLUTIONING\n");
+    fflush(log_file);
     //printf("convolutioning ");
     PrintShape("input", input);
     PrintShape("kernel", kernel);
@@ -95,6 +96,7 @@ void ConvolutionalLayer2d(Tensor input, Tensor *output, Tensor kernel, Tensor bi
             }
         }
     }
+    FreeTensorData(&pinput);
     output->type = input.type;
     PrintShape("saved conv output", *output);
 }
@@ -106,6 +108,7 @@ void ConvolutionalLayer2d(Tensor input, Tensor *output, Tensor kernel, Tensor bi
 void MaxPooling2d(Tensor input, Tensor *output, int window_size, int stride, int padding)
 {
     fprintf(log_file, "\n|| POOLING\n");
+    fflush(log_file);
     //printf("pooling ");
     PrintShape("input", input);
     size_t output_height = (input.shape[3] - window_size + 2 * padding) / stride + 1;
@@ -137,13 +140,13 @@ void MaxPooling2d(Tensor input, Tensor *output, int window_size, int stride, int
                     size_t output_index = c * output_height * output_width + h * output_width + w;
                     output->data[f][c][w][h] = max_val;
                     if (w < 2)
-                        DebugPooling(pinput.data, pinput.shape[2], pinput.shape[0], pinput.shape[1], window_size, stride, c,
+                        DebugPooling(pinput.data, pinput.shape[2], pinput.shape[1], pinput.shape[0], window_size, stride, c,
                                      w, h);
                 }
             }
         }
     }
-
+    // FreeTensorData(&pinput);
     output->type = pinput.type;
     PrintShape("saved output", *output);
 }
@@ -179,9 +182,10 @@ void Flatten2d(Tensor input, Tensor *output)
 // the softmax function. it essentially is meant to funnel results into a specific number of nodes, each of which are
 // "fully connected" to each element of the input each node receives the values of the input and applies its unique
 // weights and bias it, before summing the values as output
-void DenseLayer(Tensor input, Tensor *output, Tensor weights, Tensor biases, int final_layer)
+void DenseLayer(Tensor input, Tensor *output, Tensor weights, Tensor biases, char* activation)
 {
     fprintf(log_file, "\n|| DENSING\n");
+    fflush(log_file);
     //printf("densing ");
     RepairOutputMD(output, 1, 1, 1, biases.num_elements);
     PrintShape("dense input", input);
@@ -190,6 +194,8 @@ void DenseLayer(Tensor input, Tensor *output, Tensor weights, Tensor biases, int
             weights.shape[3]);
     PrintShape("biases", biases);
 
+    // printf("dense shapes: input.num_elements: %d, input.shape[3]: %d, biases.num_elements: %d, bias.shape[3]: %d\n",
+        //    input.num_elements, input.shape[3], biases.num_elements, biases.shape[3]);
     for (size_t i = 0; i < biases.num_elements; i++) // defines output size, should match weights.shape[3]
     {
         float sum = 0;
@@ -199,9 +205,10 @@ void DenseLayer(Tensor input, Tensor *output, Tensor weights, Tensor biases, int
             float b = weights.data[j][i][0][0];
             sum += a * b;
         }
+        // sum += biases.data[0][0][0][i];
+        sum += biases.data[i][0][0][0];
+        output->data[0][0][0][i] = (strcmp(activation, "relu") == 0) ? Relu(sum) : sum;
         // there shouldnt be any negative values received by the final layer so relu should be redundant
-        sum += biases.data[0][0][0][i];
-        output->data[0][0][0][i] = final_layer ? sum : Relu(sum);
     }
 
     output->type = input.type;

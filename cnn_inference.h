@@ -1,6 +1,8 @@
 #ifndef CNN_INFERENCE_H
 #define CNN_INFERENCE_H
 
+
+#include "cnn_util_functions.h"
 #include "tensor.h"
 
 void PrintResults(Tensor results);

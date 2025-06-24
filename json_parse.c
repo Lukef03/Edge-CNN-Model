@@ -5,7 +5,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-// #define MAX_TOKENS 122653
 #define MAX_TOKENS 320000
 
 char *read_file(const char *filename)
@@ -50,44 +49,53 @@ int extract_shape(const char *json, jsmntok_t *tokens, int index, int *shape)
     return num_dims;
 }
 
-float ****extract_data(const char *json, jsmntok_t *tokens, int index, int num_elements, int *shape, int isWeights)
+float ****extract_data(const char *json, jsmntok_t *tokens, int index, int num_elements, int *shape)
 {
-    fflush(stdout);
+    printf("extracting data from index %i, num_elements: %i, shape: [%d, %d, %d, %d]\n", index, num_elements,
+        shape[0], shape[1], shape[2], shape[3]);
     float ****data = calloc(shape[0], sizeof(float ***));
     if (!data)
     {
         perror("JED Error: Memory allocation failed for output.data");
+        fflush(stderr);
         // error catch may be incomplete. do i need to free previously successful allcoations?
         return NULL;
     }
     for (size_t f = 0; f < shape[0]; f++)
     {
+        // printf("allocating data[%zu]\n", f);
         data[f] = calloc(shape[1], sizeof(float **));
         if (!data[f])
         {
             perror("JED Error: Memory allocation failed for output.data[i]");
+            fflush(stderr);
             return NULL;
         }
         for (size_t c = 0; c < shape[1]; c++)
         {
+            // printf("allocating data[%zu][%zu]\n", f, c);
             data[f][c] = calloc(shape[2], sizeof(float *));
             if (!data[f][c])
             {
                 perror("JED Error: Memory allocation failed for output.data[i][j]");
+                fflush(stderr);
                 return NULL;
             }
             for (size_t w = 0; w < shape[2]; w++)
             {
+                // printf("allocating data[%zu][%zu][%zu]\n", f, c, w);
                 data[f][c][w] = calloc(shape[3], sizeof(float));
                 if (!data[f][c][w])
                 {
                     perror("JED Error: Memory allocation failed for output.data[i][j][k]");
+                    fflush(stderr);
                     return NULL;
                 }
             }
         }
     }
-
+    printf("successfully allocated extract data array\n");
+    fflush(stdout);
     for (size_t f = 0; f < shape[0]; f++)
     {
         for (size_t c = 0; c < shape[1]; c++)
@@ -96,57 +104,90 @@ float ****extract_data(const char *json, jsmntok_t *tokens, int index, int num_e
             {
                 for (size_t h = 0; h < shape[3]; h++)
                 {
-                    data[f][c][w][h] = atof(json + tokens[index + 1 +
-                                                          f * shape[1] * shape[2] * shape[3] +
-                                                          c * shape[2] * shape[3] + w * shape[3] + h]
-                                                       .start);
+                    size_t token_index = index + f * shape[1] * shape[2] * shape[3] +
+                                            c * shape[2] * shape[3] + w * shape[3] + h;
+                    data[f][c][w][h] = atof(json + tokens[token_index].start);
                 }
             }
         }
     }
+    printf("Successfully extracted data\n");
     return data;
 }
 
 int get_layer_index(const char *key)
 {
-    int index = 0;
-    const char *ptr = key;
-    while ((ptr = strstr(ptr, "_")) != NULL)
+    char num_string[4] = {0};
+    for (size_t i = 0; i < strlen(key); i++)
     {
-        ptr++;
-        if (*ptr >= '0' && *ptr <= '9')
+        if (key[i] >= '0' && key[i] <= '9')
         {
-            char num_str[10] = {0};
-            int i = 0;
-            while (*ptr >= '0' && *ptr <= '9' && i < 9)
+            num_string[i] = key[i];
+        }
+        else
+        {
+            num_string[i] = '\0';
+            if (strlen(num_string) > 0)
             {
-                num_str[i++] = *ptr++;
-            }
-            num_str[i] = '\0';
-
-            if (*ptr == '_' || strstr(ptr, "_weights") || strstr(ptr, "_biases"))
-            {
-                index = atoi(num_str);
-                break;
+                return atoi(num_string);
             }
         }
     }
-    return index;
+    return -1;
 }
 
-void parse_json(const char *json_str)
-{
+int jsmn_token_length(jsmntok_t *tokens, int index) {
+    int count = 1;
+    int i = index + 1;
+
+    for (int j = 0; j < tokens[index].size; j++) {
+        count += jsmn_token_length(tokens, i);
+        i += jsmn_token_length(tokens, i);
+    }
+
+    return count;
+}
+
+
+char *copy_token_string(const char *json, jsmntok_t tok) {
+    int len = tok.end - tok.start;
+    printf("attempting to copy token string: %.*s\n", len, json + tok.start);
+    fflush(stdout);
+    char *str = malloc(len + 1);
+    if (!str) {
+        perror("J Error: Memory allocation failed for string copy");
+        return NULL;
+    }
+    strncpy(str, json + tok.start, len);
+    str[len] = '\0';
+    return str;
+}
+
+
+void parse_json_export(const char* json_str){
     jsmn_parser parser;
+
+    jsmn_init(&parser);
+
+#ifndef MAX_TOKENS
+    int MAX_TOKENS;
+    int extra_tokens = 0;
+    do {
+        extra_tokens += 1000;
+        MAX_TOKENS = jsmn_parse(&parser, json_str, strlen(json_str), NULL, extra_tokens);
+    } while(MAX_TOKENS == -1);
+#endif
+
     jsmntok_t *tokens = malloc(MAX_TOKENS * sizeof(jsmntok_t));
     if (!tokens)
     {
         printf("Error: Memory allocation failed for tokens array.\n");
         return;
     }
-    printf("successfully allocated that massive array");
-    jsmn_init(&parser);
+    printf("successfully allocated that massive array\n");
 
     int token_count = jsmn_parse(&parser, json_str, strlen(json_str), tokens, MAX_TOKENS);
+
     printf("Token count: %d\n", token_count);
     fflush(stdout);
     if (token_count < 0)
@@ -155,83 +196,180 @@ void parse_json(const char *json_str)
         return;
     }
 
-    for (int i = 1; i < token_count; i++)
+    if (tokens[1].type != JSMN_STRING)
     {
-        if (tokens[i].type == JSMN_STRING)
+        printf("Error: layer count not found.\n");
+        free(tokens);
+        tokens = NULL;
+        return;
+    }
+    layer_count = atoi(json_str + tokens[2].start);
+
+    printf("Layer count: %zu\n", layer_count);
+    model_layers = calloc(layer_count, sizeof(Layer));
+    if (!model_layers)
+    {
+        perror("J Error: Memory allocation failed for model_layers");
+        free(tokens);
+        tokens = NULL;
+        return;
+    }
+    //------------------------------------------------------------------------------------------
+    size_t layer_index = 0;
+    for (size_t i = 0; i < layer_count; i++)
+    {
+        Layer layer = {0};
+        layer.weights.data = NULL;
+        layer.biases.data = NULL;
+        layer.configs.name = NULL;
+        layer.configs.padding = NULL;
+        layer.configs.activation = NULL;
+        layer.configs.strides = 0;
+        layer.configs.pool_size = 0;
+        model_layers[i] = layer;
+    }
+    for (size_t i = 1; i < token_count - 1; i++)
+    {
+        if (tokens[i].type != JSMN_STRING) continue;
+
+        char key[32] = {0};
+        strncpy(key, json_str + tokens[i].start, tokens[i].end - tokens[i].start);
+
+        if (strstr(key, "weights") || strstr(key, "biases"))
         {
-            char key[100] = {0};
-            strncpy(key, json_str + tokens[i].start, tokens[i].end - tokens[i].start);
-            key[tokens[i].end - tokens[i].start] = '\0';
-
-            if (strstr(key, "_weights") || strstr(key, "_biases"))
+            // printf("type: %d\n", tokens[i].type);
+            printf("Found: %s\n", key);
+            printf("next token: %.50s\n", json_str + tokens[i + 1].start);
+            int shape[4] = {1, 1, 1, 1};
+            int num_dims = extract_shape(json_str, tokens, i + 3, shape);
+            int num_elements = shape[0] * shape[1] * shape[2] * shape[3];
+            printf("%s shape: [%d, %d, %d, %d]\n", key, shape[0], shape[1], shape[2], shape[3]);
+            if (num_elements == 0 || num_elements == 1)
             {
-                printf("Found: %s\n", key);
-                printf("next token: %.*s\n", 150, json_str + tokens[i + 3].start);
-
-                int shape[4] = {1, 1, 1, 1};
-                int num_dims = extract_shape(json_str, tokens, i + 3, shape);
-                // printf("num_dims: %i, shape:[%i, %i, %i, %i], i + 3: %i", num_dims, shape[0], shape[1], shape[2],
-                // shape[3], i + 3); printf("  Num dims: %d\n", num_dims);
-                int num_elements = shape[0] * shape[1] * shape[2] * shape[3];
-                if (num_elements == 0 || num_elements == 1)
-                {
-                    perror("num_elements should not be 0 or 1");
-                    return;
-                }
-
-                Tensor tensor;
-                tensor.num_elements = num_elements;
-                memcpy(tensor.shape, shape, sizeof(shape));
-                tensor.type = -1;
-                tensor.data = extract_data(json_str, tokens, i + 5 + num_dims, num_elements, tensor.shape,
-                                           strstr(key, "_weights") ? 1 : 0);
-                if (!tensor.data)
-                {
-                    printf("Error: Failed to allocate memory for %s\n", key);
+                printf("Error: num_elements should not be 0 or 1");
+                return;
+            }
+            //---------------------------------------------------------------------------------
+            Tensor tensor;
+            tensor.num_elements = num_elements;
+            memcpy(tensor.shape, shape, sizeof(shape));
+            tensor.type = -1;
+            tensor.data = NULL;
+            printf("num_dims: %d, num_elements: %d\n", num_dims, num_elements);
+            tensor.data = extract_data(json_str, tokens, i + 6 + num_dims, num_elements, tensor.shape);
+            if (!tensor.data)
+            {
+                printf("Error: Failed to allocate memory for %s\n", key);
+                continue;
+            }
+            printf("Extracting data for %s from index %zu with num_elements %d and shape [%d, %d, %d, %d]\n",
+                key, i + 6 + num_dims, num_elements, tensor.shape[0], tensor.shape[1], tensor.shape[2], tensor.shape[3]);
+            //---------------------------------------------------------------------------------
+            layer_index = get_layer_index(key);
+            if (strstr(key, "weights"))
+            {
+                model_layers[layer_index].weights = tensor;
+            }
+            else if (strstr(key, "biases"))
+            {
+                model_layers[layer_index].biases = tensor;
+            }
+            else
+            {
+                printf("Error: Unknown field in layer %s\n", key);
+                FreeTensorData(&tensor);
+                continue;
+            }
+            i += num_dims + num_elements + 2;
+        }
+        else if (strstr(key, "config"))
+        {
+            printf("Found: %s\n", key);
+            Config config = {0};
+            int config_token_index = i;
+            printf("i + 2: %zi, i + true_token_size(tokens, i + 1): %zi which is: %.*s\n", i, i + 1 + jsmn_token_length(tokens, i + 1), (int)(jsmn_token_length(tokens, i + 1)),
+                json_str + tokens[i + 1].start);
+            printf("JSMN_STRING: %d, JSMN_ARRAY: %d, JSMN_OBJECT: %d\n", JSMN_STRING, JSMN_ARRAY, JSMN_OBJECT);
+            size_t j = 0;
+            for(j = i + 2; j < i + jsmn_token_length(tokens, i + 1); j+=2){
+                if (tokens[j].type != JSMN_STRING) {
+                    // printf("Error: Expected string token for config field, found type %d\n", tokens[j].type);
                     continue;
                 }
+                char field[32] = {0};
+                strncpy(field, json_str + tokens[j].start, tokens[j].end - tokens[j].start);
 
-                int layer_idx = get_layer_index(key);
-                if (strstr(key, "conv2d"))
-                {
-                    if (strstr(key, "_weights"))
-                    {
-                        conv2d_kernels[layer_idx] = tensor;
-                        // printf("Assigned conv2d_kernels[%d]: First element = %.3f\n", layer_idx,
-                        // conv2d_kernels[layer_idx].data[0]);
-                    }
-                    else if (strstr(key, "_biases"))
-                    {
-                        conv2d_biases[layer_idx] = tensor;
-                        // printf("Assigned conv2d_biases[%d]: First element = %.3f\n", layer_idx,
-                        // conv2d_biases[layer_idx].data[0]);
-                    }
+                printf("field: %s, value: %.*s\n", field, tokens[j + 1].end - tokens[j + 1].start, json_str + tokens[j + 1].start);
+                fflush(stdout);
+                // auto *field_ptr = (strcmp(field, "layer_name") == 0) ? &config.name :
+                //                   (strcmp(field, "padding") == 0)    ? &config.padding :
+                //                   (strcmp(field, "strides") == 0)    ? &config.strides :
+                //                   (strcmp(field, "activation") == 0) ? &config.activation :
+                //                   (strcmp(field, "pool_size") == 0)  ? &config.pool_size : NULL;
+
+                if (strcmp(field, "layer_name") == 0) config.name = copy_token_string(json_str, tokens[j + 1]);
+                else if (strcmp(field, "padding") == 0) config.padding = copy_token_string(json_str, tokens[j + 1]);
+                else if (strcmp(field, "strides") == 0) {
+                    config.strides = atoi(json_str + tokens[j + (tokens[j + 1].type == JSMN_ARRAY ? 2 : 1)].start);
+                    // config.strides = atoi(json_str + tokens[j + 2].start);
+                    printf("strides at j + 1: %.*s\n", tokens[j + 1].end - tokens[j + 1].start, json_str + tokens[j + 1].start);
+                    printf("strides at j + 2: %.*s\n", tokens[j + 2].end - tokens[j + 2].start, json_str + tokens[j + 2].start);
+                    printf("strides types: %d, %d, %d\n", tokens[j].type, tokens[j + 1].type, tokens[j + 2].type);
+                    printf("strides: %d\n", config.strides);
                 }
-                else if (strstr(key, "dense"))
-                {
-                    if (strstr(key, "_weights"))
-                    {
-                        dense_weights[layer_idx] = tensor;
-                        // printf("Assigned dense_weights[%d]: First element = %.3f\n", layer_idx,
-                        // dense_weights[layer_idx].data[0]);
-                    }
-                    else if (strstr(key, "_biases"))
-                    {
-                        dense_biases[layer_idx] = tensor;
-                        // printf("Assigned dense_biases[%d]: First element = %.3f\n", layer_idx,
-                        // dense_biases[layer_idx].data[0]);
-                    }
+                else if (strcmp(field, "activation") == 0) config.activation = copy_token_string(json_str, tokens[j + 1]);
+                else if (strcmp(field, "pool_size") == 0) {
+                    config.pool_size = atoi(json_str + tokens[j + (tokens[j + 1].type == JSMN_ARRAY ? 2 : 1)].start);
                 }
-                // free(tensor.data);
-                i += num_dims + num_elements + 4;
+                else
+                {
+                    printf("Error: Unknown config field %s at tokens[%zu]\n", field, j);
+                    continue;
+                }
             }
+            printf("j ended on %zu\n", j);
+            layer_index = get_layer_index(key);
+            model_layers[layer_index].configs = config;
+            int true_size = jsmn_token_length(tokens, i + 1);
+            printf("true token size: %d\n", true_size);
+            i += true_size;
+
+
+            printf("Config: name=%s, padding=%s, strides=%d, activation=%s, pool_size=%d\n",
+                config.name, config.padding, config.strides,
+                config.activation, config.pool_size);
+            printf("Layer %zu: %s\n", layer_index, config.name);
+            printf("Weights shape: [%d, %d, %d, %d]\n", model_layers[layer_index].weights.shape[0], model_layers[layer_index].weights.shape[1],
+                model_layers[layer_index].weights.shape[2], model_layers[layer_index].weights.shape[3]);
+            printf("Biases shape: [%d, %d, %d, %d]\n", model_layers[layer_index].biases.shape[0], model_layers[layer_index].biases.shape[1],
+               model_layers[layer_index].biases.shape[2], model_layers[layer_index].biases.shape[3]);
         }
+        else continue;
+        // size_t my_new_token_index = i + 1;
+        Layer layer = model_layers[layer_index];
+        // printf("looking at tokens[%zu]: %.50s\n", my_new_token_index, json_str + tokens[my_new_token_index].start);
+
+        // printf("from tokens[%zu]: %s", i, json_str + tokens[i].start);
+        // i += tokens[i].end - tokens[i].start;
+        // printf(" to tokens[%zu]: %s\n", i, json_str + tokens[i].start);
+    }
+    for (size_t i = 0; i < layer_count; i++)
+    {
+        printf("Layer %zu:", i);
+        printf("  Name: %s", model_layers[i].configs.name);
+        printf("  Padding: %s", model_layers[i].configs.padding);
+        printf("  Strides: %d", model_layers[i].configs.strides);
+        printf("  Activation: %s", model_layers[i].configs.activation);
+        printf("  Pool Size: %d\n", model_layers[i].configs.pool_size);
+        PrintShape("weights", model_layers[i].weights);
+        PrintShape("biases", model_layers[i].biases);
+        fflush(stdout);
     }
     free(tokens);
     tokens = NULL;
 }
 
-Tensor ReadCIFAR10Binary(const char *filename, const size_t index) // restructure to only read 1 image at a time
+Tensor ReadCIFAR10Binary(const char *filename, const size_t index) // restructured to only read 1 image at a time
 {
     // from https://www.cs.toronto.edu/~kriz/cifar.html
     // the first byte is the label of the first image, which is a number in the range 0-9
@@ -475,6 +613,7 @@ void ExportData()
     if (!c_outputs_initialised)
     {
         perror("X Error: c_outputs uninitialised");
+        fflush(stderr);
         return;
     }
 
@@ -482,6 +621,7 @@ void ExportData()
     if (!fp)
     {
         perror("failed to open file");
+        fflush(stderr);
         return;
     }
     fprintf(fp, "[\n");
@@ -504,7 +644,7 @@ void ExportData()
 
 int main()
 {
-    printf("maining\n");
+    printf("MAINING\n");
     fflush(stdout);
     char *json_data = read_file("model_weights.json");
     // printf("json_data length: %ld\n", strlen(json_data));
@@ -513,34 +653,34 @@ int main()
         perror("read operation on json file failed");
         return 1;
     }
-    printf("read model_weights.json. now starting parse_json");
-    parse_json(json_data);
+    printf("read model_weights.json. now starting parse_json\n");
+    log_file = fopen("debug_log.log", "w");
+    parse_json_export(json_data);
     free(json_data);
     json_data = NULL;
-    printf("parsed json, opening files");
+    printf("parsed json, opening files\n");
 
-    log_file = fopen("debug_log.log", "w");
     output_file = fopen("output_predictions.log", "w");
 
     Tensor image;
     c_outputs_initialised = 0;
     if (0)
-    {
-        size_t image_index = 4;
+    {//using an index that is not 0 may break the c outputs, but the inference will run just fine
+        size_t image_index = 0;
         image = ReadCIFAR10Binary("test_batch.bin", image_index);
         RunInference(image, image_index);
-        free(image.data);
-        image.data = NULL;
+        // FreeTensorData(&image);
+        // image.data = NULL;
     }
     else
     {
-        printf("completing %i batch items", BATCH_SIZE);
+        printf("completing %i batch items\n", BATCH_SIZE);
         for (size_t i = 0; i < BATCH_SIZE; i++)
         {
             image = ReadCIFAR10Binary("test_batch.bin", i);
             RunInference(image, i);
-            free(image.data);
-            image.data = NULL;
+            // FreeTensorData(&image);
+            // image.data = NULL;
         }
     }
     CompareResults();

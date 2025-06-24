@@ -1,9 +1,9 @@
 #include "cnn_inference.h"
 #include "cnn_layers.h"
 #include "cnn_weights.h"
-#include "cnn_util_functions.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 void PrintResults(Tensor results)
 {
@@ -30,6 +30,7 @@ void AssignResults(Tensor t, int index)
             fprintf(log_file, "index %i, max prediction: %f\n", index, max);
         }
     }
+    fprintf(log_file, "created prediction instance with label: %i, index: %i, predicted: %i", p.label, p.index, p.predicted);
     c_outputs[index] = p;
     if (!c_outputs_initialised)
     {
@@ -39,21 +40,56 @@ void AssignResults(Tensor t, int index)
 
 void RunInference(Tensor input_signal, int batch_index)
 {
-    printf("\n inference %i ", batch_index);
-    ConvolutionalLayer2d(input_signal, &layer_output1, conv2d_kernels[0], conv2d_biases[0], CONV_STEP, CalculateSamePadding(input_signal.shape[3], conv2d_kernels[0].shape[0], CONV_STEP));
-    MaxPooling2d(layer_output1, &layer_output2, POOL_SIZE, POOL_STEP, POOL_PADDING);
-    ConvolutionalLayer2d(layer_output2, &layer_output1, conv2d_kernels[1], conv2d_biases[1], CONV_STEP, CalculateSamePadding(layer_output2.shape[3], conv2d_kernels[1].shape[0], CONV_STEP));
-    MaxPooling2d(layer_output1, &layer_output2, POOL_SIZE, POOL_STEP, POOL_PADDING);
-    ConvolutionalLayer2d(layer_output2, &layer_output1, conv2d_kernels[2], conv2d_biases[2], CONV_STEP, CalculateSamePadding(layer_output2.shape[3], conv2d_kernels[2].shape[0], CONV_STEP));
+    printf("\n inference %i\n", batch_index);
+    Tensor layer_input = input_signal;
+    Tensor layer_output = {0};
+    for (size_t i = 0; i < layer_count; i++)
+    {
+        layer_output.data = NULL;
+        printf("layer %zu: %s", i, model_layers[i].configs.name);
+        layer_output.data = NULL;
+        if (strstr(model_layers[i].configs.name, "conv2d"))
+        {
+            int stride = model_layers[i].configs.strides;
+            int padding = (strcmp(model_layers[i].configs.padding, "same") == 0) ? CalculateSamePadding(input_signal.shape[3], model_layers[i].weights.shape[0], stride) : 0;
+            printf(" | with stride: %i, padding: %i, read in padding: %s\n", stride, padding, model_layers[i].configs.padding);
+            ConvolutionalLayer2d(layer_input, &layer_output, model_layers[i].weights, model_layers[i].biases, stride, padding);
+        }
+        else if (strstr(model_layers[i].configs.name, "max_pooling2d"))
+        {
+            int window_size = model_layers[i].configs.pool_size;
+            int stride = model_layers[i].configs.strides ? model_layers[i].configs.strides : window_size;
+            int padding = (strcmp(model_layers[i].configs.padding, "same") == 0) ? CalculateSamePadding(layer_input.shape[3], window_size, stride) : 0;
+            printf(" | with window size: %i, stride: %i, padding: %i\n", window_size, stride, padding);
+            MaxPooling2d(layer_input, &layer_output, window_size, stride, padding);
+        }
+        else if (strstr(model_layers[i].configs.name, "flatten"))
+        {
+            printf(" flatten\n");
+            Flatten2d(layer_input, &layer_output);
+        }
+        else if (strstr(model_layers[i].configs.name, "dense"))
+        {
+            printf(" dense\n");
+            DenseLayer(layer_input, &layer_output, model_layers[i].weights, model_layers[i].biases, model_layers[i].configs.activation);
+        }
+        else
+        {
+            fprintf(log_file, "Unknown layer type: %s\n", model_layers[i].configs.name);
+            continue;
+        }
+        FreeTensorData(&layer_input);
+        // layer_input = layer_output;
+        memcpy(&layer_input, &layer_output, sizeof(Tensor));
+    }
+    layer_output.data = NULL;
+    layer_output.data = NULL;
 
-    Flatten2d(layer_output1, &layer_output2);
-    DenseLayer(layer_output2, &layer_output1, dense_weights[0], dense_biases[0], 0);
-    DenseLayer(layer_output1, &layer_output2, dense_weights[1], dense_biases[1], 1);
-    SoftMax(layer_output2, &layer_output1);
+    SoftMax(layer_input, &layer_output);
 
-    AssignResults(layer_output1, batch_index);
-    PrintResults(layer_output1);
+    AssignResults(layer_output, batch_index);
+    PrintResults(layer_output);
 
-    FreeTensorData(&layer_output1);
-    FreeTensorData(&layer_output2);
+    FreeTensorData(&layer_input);
+    FreeTensorData(&layer_output);
 }

@@ -99,26 +99,28 @@ def compare_models(tf_outputs, c_outputs):
             lowest_prediction_difference = prediction_difference
             lowest_prediction_difference_index = i
 
-
-    average_prediction_difference /= a_p_d_counter
-    tf_disagreement_average /= different_prediction_counter
-    c_disagreement_average /= different_prediction_counter
+    if (a_p_d_counter != 0): average_prediction_difference /= a_p_d_counter
+    else: average_prediction_difference = 0.0
+    if (different_prediction_counter != 0): tf_disagreement_average /= different_prediction_counter
+    else: tf_disagreement_average = 0.0
+    if (different_prediction_counter != 0): c_disagreement_average /= different_prediction_counter
+    else: c_disagreement_average = 0.0
     print(f"Batch size: {len(tf_outputs)}")
-    print(f"Disagreement rate: {different_prediction_counter / len(tf_outputs):.6f}")
-    print(f"Highest disagreement prediction: {highest_disagreement_prediction:.6f} at index {highest_disagreement_prediction_index}")
-    print(f"Lowest disagreement prediction:  {lowest_disagreement_prediction:.6f} at index {lowest_disagreement_prediction_index}")
+    print(f"Disagreement rate: {different_prediction_counter / len(tf_outputs):.9f}")
+    print(f"Highest disagreement prediction: {highest_disagreement_prediction:.9f} at index {highest_disagreement_prediction_index}")
+    print(f"Lowest disagreement prediction:  {lowest_disagreement_prediction:.9f} at index {lowest_disagreement_prediction_index}")
     print("when both models disagreed:")
-    print(f"TF was right: {tf_disagreement_advantage}, which is {(tf_disagreement_advantage / different_prediction_counter) * 100}% of disagreements, with an average certainty of {tf_disagreement_average:.6f}")
-    print(f"lowest disagreed prediction certainty: {tf_lowest_disagreement_prediction:.6f}")
-    print(f"highest disagreed prediction certainty: {tf_highest_disagreement_prediction:.6f}")
-    print(f"C was right: {c_disagreement_advantage}, which is {(c_disagreement_advantage / different_prediction_counter) * 100}% of disagreements, with an average certainty of {c_disagreement_average:.6f}")
-    print(f"lowest disagreed prediction certainty: {c_lowest_disagreement_prediction:.6f}")
-    print(f"highest disagreed prediction certainty: {c_highest_disagreement_prediction:.6f}")
+    print(f"TF was right: {tf_disagreement_advantage}, which is {((tf_disagreement_advantage / different_prediction_counter) * 100) if different_prediction_counter != 0 else 0}% of disagreements, with an average certainty of {tf_disagreement_average:.6f}")
+    print(f"lowest disagreed prediction certainty: {tf_lowest_disagreement_prediction:.9f}")
+    print(f"highest disagreed prediction certainty: {tf_highest_disagreement_prediction:.9f}")
+    print(f"C was right: {c_disagreement_advantage}, which is {((c_disagreement_advantage / different_prediction_counter) * 100) if different_prediction_counter != 0 else 0}% of disagreements, with an average certainty of {c_disagreement_average:.9f}")
+    print(f"lowest disagreed prediction certainty: {c_lowest_disagreement_prediction:.9f}")
+    print(f"highest disagreed prediction certainty: {c_highest_disagreement_prediction:.9f}")
     print(f"both models disagreed and both got it wrong: {different_prediction_counter - tf_disagreement_advantage - c_disagreement_advantage}")
 
-    print(f"Average prediction difference: {average_prediction_difference:.6f}")
-    print(f"Highest prediction difference: {highest_prediction_difference:.6f} at index {highest_prediction_difference_index}")
-    print(f"Lowest prediction difference:  {lowest_prediction_difference:.6f} at index {lowest_prediction_difference_index}")
+    print(f"Average prediction difference: {average_prediction_difference:.9f}")
+    print(f"Highest prediction difference: {highest_prediction_difference:.9f} at index {highest_prediction_difference_index}")
+    print(f"Lowest prediction difference:  {lowest_prediction_difference:.9f} at index {lowest_prediction_difference_index}")
     print(f"{low_variance_counter / len(tf_outputs):.6f}% of predictions had less than 0.01 difference")
 
 def plot_per_class_accuracy(tf_acc, c_acc, class_names, save_path="results/per_class_accuracy.png"):
@@ -409,8 +411,6 @@ def plot_certainty_vs_difference(tf_preds, c_preds, save_path="results/certainty
     plt.savefig(save_path)
     plt.show()
     plt.close()
-
-
 
 
 compare_models(tf_predictions, c_predictions)
