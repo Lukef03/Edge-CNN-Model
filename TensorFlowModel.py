@@ -32,11 +32,11 @@ if os.path.exists(model_path):
     model = models.load_model('my_test_model.keras')
 else:
     model = models.Sequential()
-    model.add(layers.Conv2D(32, (3, 3), activation='relu', input_shape=(32, 32, 3)))
+    model.add(layers.Conv2D(32, (3, 3), activation='relu', input_shape=(32, 32, 3), padding='same'))
     model.add(layers.MaxPooling2D((2, 2)))
-    model.add(layers.Conv2D(64, (3, 3), activation='relu'))
+    model.add(layers.Conv2D(64, (3, 3), activation='relu', padding='same'))
     model.add(layers.MaxPooling2D((2, 2)))
-    model.add(layers.Conv2D(64, (3, 3), activation='relu'))
+    model.add(layers.Conv2D(64, (3, 3), activation='relu', padding='same'))
     model.add(layers.Flatten())
     model.add(layers.Dense(64, activation='relu'))
     model.add(layers.Dense(10))
@@ -113,6 +113,7 @@ intermediate_outputs = intermediate_model.predict(nth_image)
 conv_layer = model.get_layer('conv2d')  # change this name if different
 weights, biases = conv_layer.get_weights()  # weights shape: (KH, KW, IC, OC)
 
+
 image = np.squeeze(nth_image)  # remove batch dimension, shape (H, W, C)
 
 # Print how the top-left pixel (0,0) of the output is computed for output channel 0
@@ -123,6 +124,7 @@ for i in range(3):
 # Print outputs for only that one sample
 #print(nth_image)
 for name, output in zip(layer_names, intermediate_outputs):
+
     print(f"Layer: {name}, Output shape: {output.shape}")
     layer = model.get_layer(name)
     if("conv" in name or "dense" in name):
@@ -181,7 +183,6 @@ def plot_value_array(i, predictions_array, true_label):
 
 
 
-
 # Plot the first 15 test images with predictions
 num_rows = 7
 num_cols = 5
@@ -216,17 +217,26 @@ plt.show()
 #     json_file.write(model_json)
 
 model_weights = {}
+model_weights["layer_count"] = len(model.layers)
 for i, layer in enumerate(model.layers):
     if len(layer.get_weights()) > 0:
         weights, biases = layer.get_weights()
-        model_weights[f"param_{layer.name}_weights"] = {
+        model_weights[f"{i}_{layer.name}_weights"] = {
             "shape": weights.shape,
             "data": weights.flatten().tolist()
         }
-        model_weights[f"param_{layer.name}_biases"] = {
+        model_weights[f"{i}_{layer.name}_biases"] = {
             "shape": biases.shape,
             "data": biases.tolist()
         }
+    config = layer.get_config()
+    hyperparams = {
+        "layer_name": layer.name
+    }
+    for param in ['padding', 'strides', 'activation', 'pool_size']:
+        if param in config:
+            hyperparams[param] = config[param]
+    model_weights[f"{i}_{layer.name}_config"] = hyperparams
 
 with open('model_weights.json', 'w') as f:
     json.dump(model_weights, f, indent=4)
